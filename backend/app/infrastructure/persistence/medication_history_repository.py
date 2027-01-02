@@ -1,5 +1,6 @@
 """薬歴と設定の SQLAlchemy 永続化。"""
 
+import json
 from collections.abc import Sequence
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -24,8 +25,10 @@ from sqlalchemy.exc import IntegrityError
 
 from app.application.foundation.errors import ApplicationConflictError
 from app.application.medication_history.ports import PRESCRIPTION_MATRIX_OFFSET_CAP
+from app.application.nsips.reception import NsipsCsvValidationError
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.foundation.primitives import AwareDatetime
+from app.domain.foundation.value_objects import JAPAN_TIME
 from app.domain.medication_history.entities import (
     CareEvent,
     CareEventLink,
@@ -88,6 +91,7 @@ from app.domain.nsips.identifiers import NsipsImportFileId
 from app.domain.nsips.primitives import NsipsFailureReason, NsipsFileId, NsipsFileName
 from app.domain.nsips.value_objects import NsipsImportStatus, NsipsOperation
 from app.domain.store.identifiers import StoreId
+from app.infrastructure.demo_nsips_csv_parser import parse_nsips_csv
 from app.infrastructure.persistence.database import (
     care_custom_event_types_table,
     care_event_links_table,
@@ -484,6 +488,29 @@ def _nsips_result_receipts_json(record: NsipsImportFile) -> list[dict[str, str]]
         {"receipt_id": receipt_id, "event_id": event_id}
         for receipt_id, event_id in record.result_receipts
     ]
+
+
+def _legacy_payload_receipt_ids(
+    raw_payload: str,
+    payload_format: str | None,
+    file_name: str,
+) -> set[str]:
+    """result_receipts 未保持の旧台帳行から本文に含まれる受付番号集合を抽出する。"""
+    fmt = payload_format or ("csv" if file_name.lower().endswith(".csv") else "json")
+    if fmt == "csv":
+        try:
+            # 冪等再送と同じパーサーで BOM・空行・ヘッダー/各セルの前後空白を正規化する。
+            parsed_csv = parse_nsips_csv(raw_payload)
+            return {receipt.receipt_id for receipt in parsed_csv.receipts}
+        except NsipsCsvValidationError:
+            return set()
+    try:
+        parsed = json.loads(raw_payload)
+        if isinstance(parsed, dict) and isinstance(parsed.get("receiptId"), str):
+            return {parsed["receiptId"]}
+    except ValueError:
+        return set()
+    return set()
 
 
 def _nsips_import_file(row: RowMapping) -> NsipsImportFile:
@@ -2445,52 +2472,115 @@ class SqlAlchemyMedicationHistoryRepository:
         )
         return _nsips_import_file(row) if row is not None else None
 
-    def find_active_applied_nsips_registration(
+    def find_newer_applied_target(
         self,
         tenant_id: TenantId,
         store_id: StoreId,
-        file_id: NsipsFileId,
-    ) -> NsipsImportFile | None:
+        receipt_id: str,
+        reception_date: date,
+        patient_id: CarePatientId,
+        *,
+        received_at: AwareDatetime,
+        ledger_id: NsipsImportFileId,
+    ) -> CareEventId | None:
+        """元台帳より厳密に新しい適用済み台帳が同一受付を反映済みなら対象イベントIDを返す。"""
         table = nsips_import_files_table
-        row = (
-            self._connection.execute(
-                select(table)
-                .where(
-                    table.c.tenant_id == tenant_id.value,
-                    table.c.store_id == store_id.value,
-                    table.c.file_id == file_id.value,
-                    table.c.operation.in_(["register", "bulk"]),
-                    table.c.status == "applied",
-                )
-                .order_by(table.c.received_at_utc.desc(), table.c.id.desc())
-                .limit(1)
-            )
-            .mappings()
-            .one_or_none()
-        )
-        if row is None:
-            return None
-        record = _nsips_import_file(row)
-        targets = record.target_event_ids or (
-            (record.target_event_id,) if record.target_event_id is not None else ()
-        )
-        if not targets:
-            return None
         events = care_events_table
-        linked_receipts = (
-            self._connection.execute(
-                select(events.c.source_receipt_id).where(
-                    events.c.tenant_id == tenant_id.value,
-                    events.c.store_id == store_id.value,
-                    events.c.id.in_([target.value for target in targets]),
-                )
+        received_at_utc = _canonical_utc(received_at.value)
+        result = self._connection.execute(
+            select(
+                table.c.id,
+                table.c.result_receipts,
+                table.c.target_event_id,
+                table.c.target_event_ids,
+                table.c.payload_format,
+                table.c.file_name,
             )
-            .scalars()
-            .all()
+            .where(
+                table.c.tenant_id == tenant_id.value,
+                table.c.store_id == store_id.value,
+                table.c.status == "applied",
+                or_(
+                    table.c.received_at_utc > received_at_utc,
+                    and_(
+                        table.c.received_at_utc == received_at_utc,
+                        table.c.id > ledger_id.value,
+                    ),
+                ),
+            )
+            .order_by(table.c.received_at_utc.desc(), table.c.id.desc())
         )
-        if not any(receipt_id is not None for receipt_id in linked_receipts):
-            return None
-        return record
+        for row in result.mappings():
+            pairs = _nsips_result_receipts(row.result_receipts)
+            is_legacy = not pairs
+            if is_legacy:
+                targets = [str(event_id) for event_id in (row.target_event_ids or [])]
+                if not targets and row.target_event_id is not None:
+                    targets = [str(row.target_event_id)]
+                if not targets:
+                    continue
+                raw_payload = self._connection.execute(
+                    select(table.c.raw_payload).where(
+                        table.c.tenant_id == tenant_id.value,
+                        table.c.store_id == store_id.value,
+                        table.c.id == row.id,
+                    )
+                ).scalar_one_or_none()
+                if raw_payload is None:
+                    continue
+                if receipt_id not in _legacy_payload_receipt_ids(
+                    raw_payload,
+                    row.payload_format,
+                    row.file_name,
+                ):
+                    continue
+                candidate_event_ids = targets
+            else:
+                candidate_event_ids = [
+                    event_id for rcpt, event_id in pairs if rcpt == receipt_id and event_id
+                ]
+            if not candidate_event_ids:
+                continue
+            event_rows = (
+                self._connection.execute(
+                    select(
+                        events.c.id,
+                        events.c.patient_id,
+                        events.c.occurred_at,
+                        events.c.source_receipt_id,
+                    ).where(
+                        events.c.tenant_id == tenant_id.value,
+                        events.c.store_id == store_id.value,
+                        events.c.id.in_(candidate_event_ids),
+                    )
+                )
+                .mappings()
+                .all()
+            )
+            by_id = {str(event_row.id): event_row for event_row in event_rows}
+            matched_unlinked: CareEventId | None = None
+            for event_id in candidate_event_ids:
+                event_row = by_id.get(event_id)
+                if event_row is None:
+                    continue
+                if str(event_row.patient_id) != patient_id.value:
+                    continue
+                event_date = (
+                    datetime.fromisoformat(str(event_row.occurred_at)).astimezone(JAPAN_TIME).date()
+                )
+                if event_date != reception_date:
+                    continue
+                if not is_legacy:
+                    return CareEventId(event_id)
+                # 旧台帳は位置対応ではなく、対象イベント側の受付紐付けで照合する。
+                source_receipt = event_row.source_receipt_id
+                if source_receipt == receipt_id:
+                    return CareEventId(event_id)
+                if source_receipt is None and matched_unlinked is None:
+                    matched_unlinked = CareEventId(event_id)
+            if matched_unlinked is not None:
+                return matched_unlinked
+        return None
 
     def unlink_event_nsips_source(
         self,

@@ -60,7 +60,7 @@ _MOVED_LEDGER_REPO_METHODS = (
     "update_nsips_import_file",
     "get_nsips_import_file",
     "get_nsips_import_file_by_key",
-    "find_active_applied_nsips_registration",
+    "find_newer_applied_target",
 )
 
 
@@ -412,3 +412,18 @@ def test_ac06_nsips_application_service_separated_from_medication_history() -> N
     assert "NsipsImportPort" in _top_level_class_names(nsips_contracts_file)
     assert "NsipsImportFileRepository" in _top_level_class_names(nsips_ports_file)
     assert "NsipsUnitOfWork" in _top_level_class_names(nsips_ports_file)
+
+    ledger_repo_methods = _class_method_names(nsips_ports_file, "NsipsImportFileRepository")
+    assert "find_newer_applied_target" in ledger_repo_methods, (
+        "NsipsImportFileRepository に find_newer_applied_target が定義されていません。"
+    )
+    assert "find_active_applied_nsips_registration" not in ledger_repo_methods, (
+        "NsipsImportFileRepository に旧 find_active_applied_nsips_registration が残存しています。"
+    )
+    gateway_methods = _class_method_names(nsips_ports_file, "NsipsCareReceptionGateway")
+    assert {"lookup_csv_patient", "find_reception"} <= gateway_methods, (
+        "NsipsCareReceptionGateway に lookup_csv_patient / find_reception が定義されていません。"
+    )
+    assert "get_event_summary_by_receipt" not in gateway_methods, (
+        "NsipsCareReceptionGateway に旧 get_event_summary_by_receipt が残存しています。"
+    )

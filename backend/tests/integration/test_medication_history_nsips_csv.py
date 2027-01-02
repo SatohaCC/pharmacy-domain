@@ -17,6 +17,7 @@ from tests.integration.test_medication_history_api import (
     _API,
     _grant,
     _login,
+    _save,
     _staff,
 )
 from tests.integration.test_medication_history_api import (
@@ -313,6 +314,71 @@ def test_csv_import_recompleted_after_overwrite(care) -> None:
     )
     assert recompleted.status_code == 200, recompleted.text
     assert recompleted.json()["reopen_pending"] is False
+
+
+def test_csv_import_overwrite_confirmed_keep_completed_stays_completed(care) -> None:
+    """Issue #1058 TC06: KEEP_COMPLETED 方針では CSV 上書き後も完了を維持し変更表示のみ立てる。"""
+    settings = _save(care.admin, "corporation", None, {}, "keep_completed")
+    assert settings.status_code == 200, settings.text
+
+    first = _import_csv(care.writer, care.store_a, _csv(_ROW_A))
+    assert first.status_code == 200, first.text
+    result = first.json()["results"][0]
+    event_id = result["event_id"]
+    patient_id = result["patient_id"]
+
+    draft = care.writer.put(
+        f"{_API}/stores/{care.store_a}/events/{event_id}/draft",
+        json={"version": 1, "entries": {"SOAP": "確定維持のCSV記載"}},
+    )
+    assert draft.status_code == 200, draft.text
+    confirmer_id, confirmer_staff_id = _staff(care.admin, "csv-keep-confirmer")
+    today = datetime.now(JAPAN_TIME).date()
+    saved = care.admin.post(
+        f"/api/tenant/staff/{confirmer_staff_id}/qualifications",
+        json={
+            "kind": "保険薬剤師",
+            "identifier": "CSV維持用資格番号",
+            "experience_years": "1",
+            "valid_from": (today - timedelta(days=2)).isoformat(),
+            "valid_to": None,
+        },
+    )
+    assert saved.status_code == 201, saved.text
+    assert (
+        _grant(care.admin, confirmer_id, "medication_history_confirm", care.store_a).status_code
+        == 200
+    )
+    confirmer = TestClient(care.app, headers={"X-Requested-With": "XMLHttpRequest"})
+    _login(confirmer, "corp-a", "csv-keep-confirmer")
+    confirmed = confirmer.post(
+        f"{_API}/stores/{care.store_a}/events/{event_id}/confirm",
+        json={"version": 2, "acknowledge_missing": True},
+    )
+    assert confirmed.status_code == 200, confirmed.text
+
+    before_history = care.writer.post(
+        f"{_API}/stores/{care.store_a}/patient-history",
+        json={"patient_id": patient_id},
+    )
+    assert before_history.status_code == 200, before_history.text
+    confirmed_at_before = before_history.json()["events"][0]["confirmed_at"]
+    assert confirmed_at_before is not None
+
+    second = _import_csv(care.writer, care.store_a, _csv(_ROW_A_CHANGED))
+    assert second.status_code == 200, second.text
+    assert second.json()["results"][0]["applied"] == "overwrote"
+
+    history = care.writer.post(
+        f"{_API}/stores/{care.store_a}/patient-history",
+        json={"patient_id": patient_id},
+    )
+    assert history.status_code == 200, history.text
+    event = history.json()["events"][0]
+    assert event["confirmed_at"] == confirmed_at_before
+    assert event["draft"] == {"SOAP": "確定維持のCSV記載"}
+    assert event["reopen_pending"] is False
+    assert event["nsips_change_visible"] is True
 
 
 def test_csv_import_insurance_change_keeps_patient(care) -> None:

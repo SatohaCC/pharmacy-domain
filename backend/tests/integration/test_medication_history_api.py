@@ -205,17 +205,20 @@ def test_demo_nsips_parallel_retry_reuses_event_and_preserves_draft(
     assert draft.status_code == 200, draft.text
 
     retry = _import_demo(care.writer, care.store_a, receivedAt="2026-01-01T01:00:00Z")
-    conflict = _import_demo(care.writer, care.store_a, receivedAt="2026-01-01T11:00:00+09:00")
+    updated = _import_demo(care.writer, care.store_a, receivedAt="2026-01-01T11:00:00+09:00")
     history = care.writer.post(
         f"{_API}/stores/{care.store_a}/patient-history", json={"patient_id": _PATIENT}
     )
 
     assert retry.status_code == 200 and retry.json() == draft.json()
-    assert conflict.status_code == 409, conflict.text
+    assert updated.status_code == 200 and updated.json() == {"id": event_id, "version": 3}
     assert _import_demo(care.writer, care.store_a, "another-patient").status_code == 409
     assert history.status_code == 200, history.text
     assert [event["id"] for event in history.json()["events"]] == [event_id]
     assert history.json()["events"][0]["draft"] == {"SOAP": "架空の記載"}
+    assert datetime.fromisoformat(history.json()["events"][0]["occurred_at"]) == (
+        datetime.fromisoformat("2026-01-01T11:00:00+09:00")
+    )
 
     engine = create_app_engine(str(store_access_db))
     try:
@@ -232,9 +235,9 @@ def test_demo_nsips_parallel_retry_reuses_event_and_preserves_draft(
     finally:
         engine.dispose()
     assert stored.source_receipt_id == "demo-001"
-    # 初回作成・並行再送・再送の3回分が記録される。
-    assert len(audits) == 3
-    assert {audit.operation_type for audit in audits} == {"create"}
+    # 初回作成・並行再送・同一時刻再送・同日別時刻更新の4回分が記録される。
+    assert len(audits) == 4
+    assert {audit.operation_type for audit in audits} == {"create", "update"}
     assert {
         (audit.tenant_id, audit.store_id, audit.patient_id, audit.outcome) for audit in audits
     } == {("corp-a", care.store_a, _PATIENT, "success")}

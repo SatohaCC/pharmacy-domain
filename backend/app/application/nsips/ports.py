@@ -3,6 +3,7 @@
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
+from datetime import date
 from types import TracebackType
 from typing import Protocol, Self
 
@@ -52,12 +53,17 @@ class NsipsImportFileRepository(Protocol):
         operation: NsipsOperation,
     ) -> NsipsImportFile | None: ...
 
-    def find_active_applied_nsips_registration(
+    def find_newer_applied_target(
         self,
         tenant_id: TenantId,
         store_id: StoreId,
-        file_id: NsipsFileId,
-    ) -> NsipsImportFile | None: ...
+        receipt_id: str,
+        reception_date: date,
+        patient_id: CarePatientId,
+        *,
+        received_at: AwareDatetime,
+        ledger_id: NsipsImportFileId,
+    ) -> CareEventId | None: ...
 
 
 class NsipsCareReceptionGateway(Protocol):
@@ -67,8 +73,20 @@ class NsipsCareReceptionGateway(Protocol):
         self, tenant_id: TenantId, store_id: StoreId, event_id: CareEventId
     ) -> NsipsAppliedEventSummary | None: ...
 
-    def get_event_summary_by_receipt(
-        self, tenant_id: TenantId, store_id: StoreId, receipt_id: str
+    def lookup_csv_patient(
+        self,
+        tenant_id: TenantId,
+        store_id: StoreId,
+        receipt: NsipsCsvReceipt,
+    ) -> CarePatientId | None: ...
+
+    def find_reception(
+        self,
+        tenant_id: TenantId,
+        store_id: StoreId,
+        receipt_id: str,
+        reception_date: date,
+        patient_id: CarePatientId | None,
     ) -> NsipsAppliedEventSummary | None: ...
 
     def register_json_reception(

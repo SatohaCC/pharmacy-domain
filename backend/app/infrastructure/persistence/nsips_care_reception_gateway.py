@@ -4,6 +4,7 @@ import hashlib
 import secrets
 from collections.abc import Sequence
 from dataclasses import replace
+from datetime import date
 
 from sqlalchemy import Connection
 
@@ -18,7 +19,7 @@ from app.application.nsips.ports import NsipsAppliedEventSummary
 from app.application.nsips.reception import ImportedReception, NsipsCsvReceipt
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.foundation.primitives import AwareDatetime
-from app.domain.foundation.value_objects import is_off_hours_jst
+from app.domain.foundation.value_objects import JAPAN_TIME, is_off_hours_jst
 from app.domain.medication_history.entities import CareEvent
 from app.domain.medication_history.identifiers import CareEventId, CarePatientId
 from app.domain.medication_history.value_objects import (
@@ -98,11 +99,50 @@ class SqlAlchemyNsipsCareReceptionGateway:
         event = self._repo.get_event(tenant_id, store_id, event_id)
         return _summary(event) if event is not None else None
 
-    def get_event_summary_by_receipt(
-        self, tenant_id: TenantId, store_id: StoreId, receipt_id: str
+    def lookup_csv_patient(
+        self,
+        tenant_id: TenantId,
+        store_id: StoreId,
+        receipt: NsipsCsvReceipt,
+    ) -> CarePatientId | None:
+        """保険証・レセコン患者番号から患者を読取専用で照合する（相互矛盾は409）。"""
+        repo = self._repo
+        found = repo.find_patient_by_external_id(
+            tenant_id,
+            store_id,
+            "insurance",
+            receipt.insurance_symbol,
+            receipt.insurance_number,
+        )
+        by_rececon = repo.find_patient_by_external_id(
+            tenant_id,
+            store_id,
+            "rececon",
+            receipt.rececon_patient_id,
+            "",
+        )
+        if found is None:
+            return by_rececon
+        if by_rececon is not None and by_rececon != found:
+            raise ApplicationConflictError("同じレセコン患者番号が別の患者に紐付いています。")
+        return found
+
+    def find_reception(
+        self,
+        tenant_id: TenantId,
+        store_id: StoreId,
+        receipt_id: str,
+        reception_date: date,
+        patient_id: CarePatientId | None,
     ) -> NsipsAppliedEventSummary | None:
+        """受付番号・JST暦日・患者IDで有効な受付を照合する（同番号衝突は409）。"""
         event = self._repo.get_event_by_receipt(tenant_id, store_id, receipt_id)
-        return _summary(event) if event is not None else None
+        if event is None:
+            return None
+        event_date = event.occurred_at.value.astimezone(JAPAN_TIME).date()
+        if patient_id is None or event_date != reception_date or event.patient_id != patient_id:
+            raise ApplicationConflictError("同じ受付番号で異なる受付データが登録済みです。")
+        return _summary(event)
 
     def register_json_reception(
         self,
@@ -121,10 +161,20 @@ class SqlAlchemyNsipsCareReceptionGateway:
         # UoW は読み取り前に書き込みを直列化する。照合と登録を同じトランザクションで行う。
         existing = repo.get_event_by_receipt(tenant_id, store_id, received.receipt_id)
         if existing is not None:
-            if existing.patient_id != patient_id or existing.occurred_at.value != (
-                received.received_at
-            ):
+            existing_date = existing.occurred_at.value.astimezone(JAPAN_TIME).date()
+            received_date = received.received_at.astimezone(JAPAN_TIME).date()
+            if existing.patient_id != patient_id or existing_date != received_date:
                 raise ApplicationConflictError("同じ受付番号で異なる受付データが登録済みです。")
+            if existing.occurred_at.value != received.received_at:
+                return self.update_json_reception(
+                    tenant_id=tenant_id,
+                    store_id=store_id,
+                    actor_user_id=actor_user_id,
+                    now=now,
+                    ids=ids,
+                    event_id=existing.id,
+                    received=received,
+                )
             self._audit(
                 tenant_id,
                 actor_user_id,
@@ -195,14 +245,16 @@ class SqlAlchemyNsipsCareReceptionGateway:
         event = repo.get_event(tenant_id, store_id, event_id)
         if event is None:
             raise ApplicationConflictError("同じ受付番号で異なる受付データが登録済みです。")
+        if event.occurred_at.value == received.received_at:
+            return _summary(event)
         mutated = event.apply_nsips_change(
             receipt_version=(event.nsips_receipt_version or 0) + 1,
             version=event.version,
             occurred_at=AwareDatetime(received.received_at),
-        )
-        if mutated.occurred_at.value.isoformat() != event.occurred_at.value.isoformat():
             # CSV の内容ハッシュには受付日時が含まれる。
-            mutated = replace(mutated, source_content_hash=None)
+            source_content_hash=None,
+            replace_content_hash=True,
+        )
         repo.update_event_csv_state(mutated, event.version)
         self._audit(
             tenant_id,
@@ -384,7 +436,9 @@ class SqlAlchemyNsipsCareReceptionGateway:
                 created_patient,
                 "created",
             )
-        if existing.patient_id != patient_id:
+        existing_date = existing.occurred_at.value.astimezone(JAPAN_TIME).date()
+        received_date = receipt.received_at.astimezone(JAPAN_TIME).date()
+        if existing.patient_id != patient_id or existing_date != received_date:
             raise ApplicationConflictError("同じ受付番号で異なる受付データが登録済みです。")
         if existing.source_content_hash == content_hash:
             return NsipsCsvReceiptResult(
