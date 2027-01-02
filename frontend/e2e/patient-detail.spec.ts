@@ -259,11 +259,13 @@ test("患者詳細で3カラム表示・受付切替・新規受付・確定・�
 
   await test.step("3カラムとフッター7機能、最新受付URL同期、禁止識別子非露出を確認する", async () => {
     await page.goto(detailUrl(storeA));
-    await expect(profileRegion).toContainText("詳細 太郎");
-    await expect(profileRegion).toContainText("ショウサイ タロウ");
-    await expect(profileRegion).toContainText(/1990-01-15/);
-    await expect(profileRegion).toContainText(/歳/);
-    await expect(profileRegion).toContainText("男性");
+    const main = page.getByRole("main");
+    await expect(main.getByRole("heading", { level: 1 })).toContainText("詳細 太郎");
+    await expect(main).toContainText("ショウサイ タロウ");
+    await expect(main).toContainText(/1990-01-15/);
+    await expect(main).toContainText(/歳/);
+    await expect(main).toContainText("男性");
+    await expect(profileRegion).toBeVisible();
     await expect(
       historyRegion.getByRole("button", { name: /最新受付の服薬指導メモ/ }),
     ).toBeVisible();
@@ -280,7 +282,6 @@ test("患者詳細で3カラム表示・受付切替・新規受付・確定・�
       "残薬確認",
     ]);
     await expect(page).toHaveURL(/receptionId=cev_[0-9a-f]{12}/);
-    const main = page.getByRole("main");
     expect(await main.innerHTML()).not.toContain(patientId);
     for (const label of ["頭書き番号", "保険記号番号", "内部患者ID", "レセコン患者番号"]) {
       await expect(page.getByText(label)).toHaveCount(0);
@@ -433,7 +434,10 @@ test("患者詳細で3カラム表示・受付切替・新規受付・確定・�
   await test.step("閲覧専用店舗では書込操作を表示しない", async () => {
     await page.goto(detailUrl(storeB));
     await expect(page.getByText(/閲覧専用/)).toBeVisible();
-    await expect(profileRegion).toContainText("詳細 太郎");
+    await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toContainText(
+      "詳細 太郎",
+    );
+    await expect(profileRegion).toBeVisible();
     for (const name of ["＋新規受付を記録", "確定プレビュー", "プロフィールを編集"]) {
       await expect(page.getByRole("button", { name })).toHaveCount(0);
     }
