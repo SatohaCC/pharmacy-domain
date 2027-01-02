@@ -6,12 +6,16 @@ import json
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import pytest
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
+from app.domain.foundation.exceptions import DomainConflictError, DomainValidationError
+from app.domain.medication_history.entities import CareEvent
 from app.domain.store.value_objects import JAPAN_TIME
 from app.infrastructure.persistence.database import (
     care_events_table,
+    care_patient_profiles_table,
     create_app_engine,
     nsips_import_files_table,
 )
@@ -34,7 +38,10 @@ def _structured_body(
     symbol: str = "1234",
     number: str = "567890",
     name: str = "山田 太郎",
+    address: str = "東京都千代田区千代田1-1",
+    drug_code: str = "620000001",
     drug_name: str = "アムロジピン錠5mg",
+    dosage: str = "1錠",
     dispensing_date: str = "2026-02-01",
     include_patient: bool = True,
     include_prescription: bool = True,
@@ -48,7 +55,7 @@ def _structured_body(
             "kana": "ヤマダ タロウ",
             "date_of_birth": "1980-04-01",
             "sex": "male",
-            "address": "東京都千代田区千代田1-1",
+            "address": address,
             "local_patient_number": "P000123",
         }
     if include_prescription:
@@ -66,9 +73,9 @@ def _structured_body(
                     "dispensing_quantity": 14,
                     "drugs": [
                         {
-                            "drug_code": "620000001",
+                            "drug_code": drug_code,
                             "drug_name": drug_name,
-                            "dosage": "1錠",
+                            "dosage": dosage,
                             "days_supply": 14,
                         }
                     ],
@@ -366,3 +373,189 @@ def test_structured_rejects_invalid_filename_400_and_legacy_v1_422(care: CareSce
         },
     )
     assert legacy.status_code == 422, legacy.text
+
+
+def test_structured_accepts_255_char_address_and_120_char_drug_fields(
+    care: CareScenario, store_access_db: Path
+) -> None:
+    """Issue #1076 AC-01: 統一上限（住所255文字・薬剤明細120文字）の正当なJSONが正常適用される。"""
+    url = f"{_API}/stores/{care.store_a}/nsips-import"
+    long_address = "東" * 255
+    res = care.writer.post(
+        url,
+        json=_structured_body(
+            "A_20260207-0001.json",
+            symbol="2255",
+            number="900255",
+            address=long_address,
+            drug_code="C" * 120,
+            drug_name="薬" * 120,
+            dosage="用" * 120,
+        ),
+    )
+    assert res.status_code == 201, res.text
+    data = res.json()
+    assert data["status"] == "applied"
+    patient_id = data["patient_id"]
+    assert patient_id
+
+    engine = create_app_engine(str(store_access_db))
+    try:
+        with engine.connect() as conn:
+            profile_row = (
+                conn.execute(
+                    sa.select(care_patient_profiles_table).where(
+                        care_patient_profiles_table.c.patient_id == patient_id
+                    )
+                )
+                .mappings()
+                .one()
+            )
+    finally:
+        engine.dispose()
+    assert profile_row["address"] == long_address
+
+
+@pytest.mark.parametrize(
+    ("file_name", "address", "drug_code", "drug_name", "dosage"),
+    [
+        ("A_20260207-0101.json", "東" * 256, "620000001", "アムロジピン錠5mg", "1錠"),
+        ("A_20260207-0102.json", "東京都千代田区千代田1-1", "620000001", "", "1錠"),
+        ("A_20260207-0103.json", "東京都千代田区千代田1-1", "620000001", "   ", "1錠"),
+        ("A_20260207-0104.json", "東京都千代田区千代田1-1", "620000001", "薬" * 121, "1錠"),
+        ("A_20260207-0105.json", "東京都千代田区千代田1-1", "C" * 121, "アムロジピン錠5mg", "1錠"),
+        (
+            "A_20260207-0106.json",
+            "東京都千代田区千代田1-1",
+            "620000001",
+            "アムロジピン錠5mg",
+            "用" * 121,
+        ),
+    ],
+)
+def test_structured_invalid_address_and_drug_fields_record_failed_ledger(
+    care: CareScenario,
+    store_access_db: Path,
+    file_name: str,
+    address: str,
+    drug_code: str,
+    drug_name: str,
+    dosage: str,
+) -> None:
+    """Issue #1076 AC-01: 住所超過・薬剤明細の空/超過値は422ロールバックせず台帳 failed で返す。"""
+    url = f"{_API}/stores/{care.store_a}/nsips-import"
+    res = care.writer.post(
+        url,
+        json=_structured_body(
+            file_name,
+            address=address,
+            drug_code=drug_code,
+            drug_name=drug_name,
+            dosage=dosage,
+        ),
+    )
+    assert res.status_code == 201, res.text
+    body = res.json()
+    assert body["status"] == "failed"
+    assert body["error_text"]
+    ledger_id = res.headers["X-Nsips-Import-File-Id"]
+
+    engine = create_app_engine(str(store_access_db))
+    try:
+        with engine.connect() as conn:
+            ledger_row = (
+                conn.execute(
+                    sa.select(nsips_import_files_table).where(
+                        nsips_import_files_table.c.id == ledger_id
+                    )
+                )
+                .mappings()
+                .one()
+            )
+    finally:
+        engine.dispose()
+    assert ledger_row["status"] == "failed"
+    assert ledger_row["failure_reason"]
+
+
+def test_structured_ingest_and_reprocess_capture_domain_error_into_failed_ledger(
+    care: CareScenario, store_access_db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issue #1076 AC-02: 取込・再処理で DomainError 発生時も台帳 failed として捕捉・記録する。"""
+    url = f"{_API}/stores/{care.store_a}/nsips-import"
+    created = care.writer.post(url, json=_structured_body("A_20260208-0001.json"))
+    assert created.status_code == 201, created.text
+    assert created.json()["status"] == "applied"
+
+    def _raise_conflict(*_args: object, **_kwargs: object) -> CareEvent:
+        raise DomainConflictError("薬歴の版が更新済みです。")
+
+    monkeypatch.setattr(CareEvent, "apply_nsips_change", _raise_conflict)
+
+    # 1. 新構造 JSON 取込経路: DomainConflictError がロールバックされず HTTP 201 + failed になる
+    failed_update = care.writer.post(
+        url,
+        json=_structured_body("U_20260208-0001.json", drug_name="ロサルタン錠50mg"),
+    )
+    assert failed_update.status_code == 201, failed_update.text
+    assert failed_update.json()["status"] == "failed"
+    assert failed_update.json()["error_text"] == "受付データの競合が発生しました。"
+    failed_ledger_id = failed_update.headers["X-Nsips-Import-File-Id"]
+
+    engine = create_app_engine(str(store_access_db))
+    try:
+        with engine.connect() as conn:
+            row_after_ingest = (
+                conn.execute(
+                    sa.select(nsips_import_files_table).where(
+                        nsips_import_files_table.c.id == failed_ledger_id
+                    )
+                )
+                .mappings()
+                .one()
+            )
+        assert row_after_ingest["status"] == "failed"
+        assert row_after_ingest["failure_reason"] == "受付データの競合が発生しました。"
+
+        # 2. 再処理経路（DomainConflictError）: 台帳 failed を維持・更新した上で HTTP 409 を返す
+        reprocess_url = f"{_API}/stores/{care.store_a}/nsips-imports/{failed_ledger_id}/reprocess"
+        reprocess_conflict = care.writer.post(reprocess_url)
+        assert reprocess_conflict.status_code == 409, reprocess_conflict.text
+        assert reprocess_conflict.json()["details"]["import_file_id"] == failed_ledger_id
+
+        with engine.connect() as conn:
+            row_after_conflict = (
+                conn.execute(
+                    sa.select(nsips_import_files_table).where(
+                        nsips_import_files_table.c.id == failed_ledger_id
+                    )
+                )
+                .mappings()
+                .one()
+            )
+        assert row_after_conflict["status"] == "failed"
+        assert row_after_conflict["failure_reason"] == "受付データの競合が発生しました。"
+
+        # 3. 再処理経路（DomainValidationError）: 台帳 failed を更新した上で HTTP 422 を返す
+        def _raise_validation(*_args: object, **_kwargs: object) -> CareEvent:
+            raise DomainValidationError("NSIPS 受信版は1以上で指定してください。")
+
+        monkeypatch.setattr(CareEvent, "apply_nsips_change", _raise_validation)
+        reprocess_validation = care.writer.post(reprocess_url)
+        assert reprocess_validation.status_code == 422, reprocess_validation.text
+        assert reprocess_validation.json()["details"]["import_file_id"] == failed_ledger_id
+
+        with engine.connect() as conn:
+            row_after_validation = (
+                conn.execute(
+                    sa.select(nsips_import_files_table).where(
+                        nsips_import_files_table.c.id == failed_ledger_id
+                    )
+                )
+                .mappings()
+                .one()
+            )
+        assert row_after_validation["status"] == "failed"
+        assert row_after_validation["failure_reason"] == "受付データの形式が正しくありません。"
+    finally:
+        engine.dispose()

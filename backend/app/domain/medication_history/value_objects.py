@@ -354,8 +354,8 @@ def _validate_clinical_profile_detail(profile: ClinicalProfile) -> None:
         field_name="weight_kg",
         owner=profile,
     )
-    if not isinstance(profile.address, str) or len(profile.address) > 200:
-        raise DomainValidationError("住所は200文字以内で指定してください。")
+    if not isinstance(profile.address, str) or len(profile.address) > 255:
+        raise DomainValidationError("住所は255文字以内で指定してください。")
     if not isinstance(profile.phone, str) or len(profile.phone) > 30:
         raise DomainValidationError("電話番号は30文字以内で指定してください。")
     if (

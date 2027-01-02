@@ -294,6 +294,68 @@ def test_drug_direct_init_rejects_more_than_five_uneven_doses() -> None:
         )
 
 
+def test_drug_accepts_exact_120_char_boundaries_and_empty_code_or_dosage() -> None:
+    """NsipsDrug は120文字ちょうどの各明細および空の drug_code/dosage を許容する。"""
+    max_drug = NsipsDrug.create(
+        drug_code="C" * 120,
+        drug_name="薬" * 120,
+        dosage="用" * 120,
+        days_supply=14,
+    )
+    minimal_drug = NsipsDrug(
+        drug_code="",
+        drug_name="アムロジピン錠5mg",
+        dosage="",
+        days_supply=14,
+    )
+    assert len(max_drug.drug_code) == 120
+    assert len(max_drug.drug_name) == 120
+    assert len(max_drug.dosage) == 120
+    assert minimal_drug.drug_code == ""
+    assert minimal_drug.dosage == ""
+
+
+@pytest.mark.parametrize("invalid_drug_name", ["", "   ", "\u3000", "薬" * 121])
+def test_drug_rejects_empty_or_overlong_drug_name(invalid_drug_name: str) -> None:
+    """drug_name は空・空白のみ・121文字以上を直接構築・create の双方で拒否する。"""
+    with pytest.raises(DomainValidationError):
+        NsipsDrug(
+            drug_code="620000001",
+            drug_name=invalid_drug_name,
+            dosage="1錠",
+            days_supply=14,
+        )
+    with pytest.raises(DomainValidationError):
+        NsipsDrug.create(
+            drug_code="620000001",
+            drug_name=invalid_drug_name,
+            dosage="1錠",
+            days_supply=14,
+        )
+
+
+@pytest.mark.parametrize(
+    ("field_name", "invalid_value"),
+    [
+        ("drug_code", "C" * 121),
+        ("dosage", "用" * 121),
+    ],
+)
+def test_drug_rejects_overlong_code_or_dosage(field_name: str, invalid_value: str) -> None:
+    """drug_code / dosage は121文字以上を直接構築・create の双方で拒否する。"""
+    kwargs: dict[str, object] = {
+        "drug_code": "620000001",
+        "drug_name": "アムロジピン錠5mg",
+        "dosage": "1錠",
+        "days_supply": 14,
+        field_name: invalid_value,
+    }
+    with pytest.raises(DomainValidationError):
+        NsipsDrug(**kwargs)  # type: ignore[arg-type]
+    with pytest.raises(DomainValidationError):
+        NsipsDrug.create(**kwargs)  # type: ignore[arg-type]
+
+
 @pytest.mark.parametrize("invalid_rp_number", [0, -1, 1000, True, False])
 def test_rp_group_rejects_out_of_range_rp_number(invalid_rp_number: int) -> None:
     """RP番号は 1〜999 の範囲外および bool を拒否する。"""

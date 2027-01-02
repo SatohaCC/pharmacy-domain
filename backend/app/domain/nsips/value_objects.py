@@ -15,6 +15,7 @@ _KANA_PATTERN = re.compile(r"^[ァ-ヴー ]+$")
 _DIGITS_ONLY_PATTERN = re.compile(r"^[0-9]+$")
 _MAX_PATIENT_NAME_LENGTH = 100
 _MAX_PATIENT_ADDRESS_LENGTH = 255
+_MAX_DRUG_FIELD_LENGTH = 120
 _MAX_UNEVEN_DOSES = 5
 _MIN_RP_NUMBER = 1
 _MAX_RP_NUMBER = 999
@@ -363,6 +364,14 @@ class NsipsDrug:
     supplements: tuple[NsipsDrugSupplement, ...] = ()
 
     def __post_init__(self) -> None:
+        if not isinstance(self.drug_name, str) or not self.drug_name.strip():
+            raise DomainValidationError("薬品名は空にできません。")
+        if len(self.drug_name) > _MAX_DRUG_FIELD_LENGTH:
+            raise DomainValidationError("薬品名は120文字以内で指定してください。")
+        if not isinstance(self.drug_code, str) or len(self.drug_code) > _MAX_DRUG_FIELD_LENGTH:
+            raise DomainValidationError("薬品コードは120文字以内で指定してください。")
+        if not isinstance(self.dosage, str) or len(self.dosage) > _MAX_DRUG_FIELD_LENGTH:
+            raise DomainValidationError("用法・用量は120文字以内で指定してください。")
         if not isinstance(self.uneven_doses, tuple):
             object.__setattr__(self, "uneven_doses", tuple(self.uneven_doses))
         if not isinstance(self.supplements, tuple):
