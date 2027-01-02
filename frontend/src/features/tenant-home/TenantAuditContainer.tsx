@@ -24,6 +24,7 @@ import {
   fetchSuspiciousAccessReport,
   fetchTenantStoresLanding,
   requestDelegatedSupportSession,
+  TENANT_LANDING_STALE_TIME,
 } from "./api";
 import { DelegatedSupportSessionCard } from "./DelegatedSupportSessionCard";
 import { tenantHomeStyles as s } from "./TenantHome.styles";
@@ -128,7 +129,7 @@ export function TenantAuditContainer() {
   const landingQuery = useAppQuery({
     queryKey: ["tenant", "stores", "landing", user?.id ?? ""],
     queryFn: ({ signal }) => fetchTenantStoresLanding(signal),
-    staleTime: Number.POSITIVE_INFINITY,
+    staleTime: TENANT_LANDING_STALE_TIME,
     enabled:
       !isLoggingOut &&
       Boolean(

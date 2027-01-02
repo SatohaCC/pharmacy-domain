@@ -121,7 +121,11 @@ export function TenantManageStoreDetailContainer({ storeId }: { storeId: string 
     const deniedContent = (
       <>
         <Alert tone="info">この店舗の店舗管理権限はありません。</Alert>
-        <Link href={`/tenant/stores/${encodeURIComponent(storeId)}`} {...stylex.props(s.navLink)}>
+        <Link
+          href={`/tenant/stores/${encodeURIComponent(storeId)}`}
+          onClick={() => tenantConsole?.onSelectStore(storeId)}
+          {...stylex.props(s.navLink)}
+        >
           店舗業務画面へ戻る
         </Link>
       </>

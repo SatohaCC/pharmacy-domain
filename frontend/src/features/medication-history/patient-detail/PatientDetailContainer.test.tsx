@@ -1299,8 +1299,11 @@ describe("患者詳細（PatientDetailContainer）", () => {
             currentUser: { ...tenantAuthUser, roles: ["tenant_viewer" as const] },
             adminTier: "store_user",
             hasAccessibleStores: true,
+            canOpenTraining: false,
+            activeStoreId: "store-a",
             isLoggingOut: false,
             onLogout: vi.fn(),
+            onSelectStore: vi.fn(),
             handleSessionExpired: vi.fn(),
           }}
         >

@@ -13,6 +13,7 @@ import {
   fetchTenantCorporation,
   fetchTenantCorporationRelations,
   fetchTenantStoresLanding,
+  TENANT_LANDING_STALE_TIME,
   type TenantCorporateRelation,
   type TenantCorporation,
 } from "./api";
@@ -104,7 +105,7 @@ export function TenantCorporationContainer() {
   const landingQuery = useAppQuery({
     queryKey: ["tenant", "stores", "landing", user?.id ?? ""],
     queryFn: ({ signal }) => fetchTenantStoresLanding(signal),
-    staleTime: Number.POSITIVE_INFINITY,
+    staleTime: TENANT_LANDING_STALE_TIME,
     enabled:
       !isLoggingOut &&
       Boolean(

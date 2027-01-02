@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { useTenantConsoleContext } from "@/features/auth/TenantConsoleContext";
 import { useScopeAuthGuard } from "@/features/auth/useScopeAuthGuard";
-import { fetchTenantStoresLanding } from "@/features/tenant-home/api";
+import { fetchTenantStoresLanding, TENANT_LANDING_STALE_TIME } from "@/features/tenant-home/api";
 import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import type { SelectOption } from "@/shared/ui/select/Select";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
@@ -29,7 +29,7 @@ export function PeriodicReportsContainer({ scope = "tenant" }: { scope?: Periodi
   const storesLandingQuery = useAppQuery({
     queryKey: ["tenant", "stores", "landing", auth.user?.id ?? ""],
     queryFn: ({ signal }) => fetchTenantStoresLanding(signal),
-    staleTime: Number.POSITIVE_INFINITY,
+    staleTime: TENANT_LANDING_STALE_TIME,
     enabled: !isVendor && auth.ready && Boolean(auth.user?.tenant_id),
     retry: false,
   });

@@ -166,7 +166,7 @@ test("テナント永続シェルでヘッダーが再レンダリングされ�
       "/tenant",
     );
     await expect(header.getByRole("link", { name: "患者一覧" })).toBeVisible();
-    await expect(header.getByText("店舗未選択")).toBeVisible();
+    await expect(header.getByText(/ログイン店舗:/)).toBeVisible();
     await expect(header.getByRole("link")).toHaveCount(2);
     await expect(page.locator("header")).toHaveCount(1);
     await expect(page.locator("main#main-content")).toHaveCount(1);
@@ -234,6 +234,21 @@ test("テナント永続シェルでヘッダーが再レンダリングされ�
       await assertTenantHeaderPreserved(page, linkName);
     }
 
+    // サイドメニューはヘッダー外で折りたため、画面遷移後も開閉状態を保つ。
+    const desktopViewport = page.viewportSize();
+    await page.setViewportSize({ width: 360, height: 800 });
+    await expect(page.getByRole("button", { name: "サイドメニューを閉じる" })).toBeVisible();
+    await page.getByRole("button", { name: "サイドメニューを閉じる" }).click();
+    await expect(page.getByRole("navigation", { name: "法人・店舗管理メニュー" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "サイドメニューを開く" })).toBeVisible();
+    await page.getByRole("button", { name: "サイドメニューを開く" }).click();
+    await expect(page.getByRole("navigation", { name: "法人・店舗管理メニュー" })).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+    if (desktopViewport) await page.setViewportSize(desktopViewport);
+    await page.getByRole("button", { name: "サイドメニューを閉じる" }).click();
+    await expect(page.getByRole("navigation", { name: "法人・店舗管理メニュー" })).toHaveCount(0);
     await page
       .getByRole("navigation", { name: "パンくずリスト" })
       .getByRole("link", { name: "自法人情報" })
@@ -242,6 +257,9 @@ test("テナント永続シェルでヘッダーが再レンダリングされ�
     await expect(
       page.getByRole("heading", { level: 1, name: "自法人情報・法人間関係" }),
     ).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "法人・店舗管理メニュー" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "サイドメニューを開く" })).toBeVisible();
+    await page.getByRole("button", { name: "サイドメニューを開く" }).click();
     await expect(page.getByRole("navigation", { name: "法人・店舗管理メニュー" })).toBeVisible();
 
     await header.getByRole("link", { name: "トップページ" }).click();

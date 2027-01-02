@@ -707,10 +707,8 @@ describe("StaffWorkspace のアクセス制御と埋め込みログイン廃止"
 
     render(
       <QueryProvider>
-        <>
-          <StaffWorkspace />
-          <LandingCacheProbe onFetch={landingFetch} />
-        </>
+        <StaffWorkspace />
+        <LandingCacheProbe onFetch={landingFetch} />
       </QueryProvider>,
     );
 

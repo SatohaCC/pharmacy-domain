@@ -3,7 +3,11 @@
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useScopeAuthGuard } from "@/features/auth/useScopeAuthGuard";
-import { type AccessibleStore, fetchTenantStoresLanding } from "@/features/tenant-home/api";
+import {
+  type AccessibleStore,
+  fetchTenantStoresLanding,
+  TENANT_LANDING_STALE_TIME,
+} from "@/features/tenant-home/api";
 import { ApiError } from "@/shared/lib/api/apiClient";
 import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import { Alert } from "@/shared/ui/alert/Alert";
@@ -84,7 +88,7 @@ export function MedicationHistoryContainer() {
   const landing = useAppQuery({
     queryKey: ["tenant", "stores", "landing", auth.user?.id ?? ""],
     queryFn: ({ signal }) => fetchTenantStoresLanding(signal),
-    staleTime: Number.POSITIVE_INFINITY,
+    staleTime: TENANT_LANDING_STALE_TIME,
     enabled: auth.ready && Boolean(auth.user?.id),
     retry: false,
   });

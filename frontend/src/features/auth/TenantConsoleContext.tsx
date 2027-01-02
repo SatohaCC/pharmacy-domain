@@ -10,9 +10,12 @@ export interface TenantConsoleContextValue {
   currentUser: AuthUser;
   adminTier: TenantAdminTier;
   hasAccessibleStores: boolean;
+  canOpenTraining: boolean;
+  activeStoreId: string | null;
   isLoggingOut: boolean;
   logoutErrorMessage?: string | null;
   onLogout: () => void;
+  onSelectStore: (storeId: string) => void;
   onDismissLogoutError?: () => void;
   handleSessionExpired: () => void;
 }

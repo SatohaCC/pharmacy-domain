@@ -8,7 +8,7 @@ import { useAuthLogout, useClearAuthCache, useCurrentAuthUser } from "@/features
 import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
-import { fetchTenantStoresLanding } from "./api";
+import { fetchTenantStoresLanding, TENANT_LANDING_STALE_TIME } from "./api";
 import { tenantHomeStyles as s } from "./TenantHome.styles";
 import { TenantHomeActions } from "./TenantHomeActions";
 import { TenantStoreCards } from "./TenantStoreCards";
@@ -42,7 +42,7 @@ export function TenantStoreListContainer() {
         user && user.affiliation_type === "tenant" && user.tenant_id && !user.must_change_password,
       ),
     retry: false,
-    staleTime: Number.POSITIVE_INFINITY,
+    staleTime: TENANT_LANDING_STALE_TIME,
   });
 
   useEffect(() => {
@@ -112,6 +112,7 @@ export function TenantStoreListContainer() {
       {landing && (
         <TenantHomeActions
           adminTier={landing.admin_tier}
+          canOpenTraining={tenantConsole?.canOpenTraining ?? false}
           isLoggingOut={isLoggingOut || logout.isPending}
           onLogout={handleLogout}
         />

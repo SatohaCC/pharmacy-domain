@@ -8,10 +8,12 @@ import { tenantHomeStyles as s } from "./TenantHome.styles";
 
 export function TenantHomeActions({
   adminTier,
+  canOpenTraining,
   isLoggingOut,
   onLogout,
 }: {
   adminTier: TenantAdminTier;
+  canOpenTraining: boolean;
   isLoggingOut: boolean;
   onLogout: () => void;
 }) {
@@ -24,9 +26,11 @@ export function TenantHomeActions({
         <Link href="/tenant/medication-history" {...stylex.props(s.primaryLink)}>
           薬歴業務
         </Link>
-        <Link href="/tenant/professional-development" {...stylex.props(s.primaryLink)}>
-          研修・資格実績
-        </Link>
+        {canOpenTraining && (
+          <Link href="/tenant/professional-development" {...stylex.props(s.primaryLink)}>
+            研修・資格実績
+          </Link>
+        )}
         <Link href="/tenant/pharmacy-recognitions" {...stylex.props(s.primaryLink)}>
           薬局認定
         </Link>

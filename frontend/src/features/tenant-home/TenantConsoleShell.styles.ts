@@ -34,6 +34,12 @@ export const tenantConsoleShellStyles = stylex.create({
       borderBottomColor: tokens.outlineVariant,
     },
   },
+  sidebarCollapsed: {
+    width: "fit-content",
+    "@media (max-width: 820px)": {
+      width: "100%",
+    },
+  },
   navList: {
     listStyle: "none",
     margin: 0,

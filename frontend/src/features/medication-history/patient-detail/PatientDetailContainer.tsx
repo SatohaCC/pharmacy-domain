@@ -5,7 +5,11 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useTenantConsoleContext } from "@/features/auth/TenantConsoleContext";
 import { useAuthSessionRevision } from "@/features/auth/useAuth";
-import { type AccessibleStore, fetchTenantStoresLanding } from "@/features/tenant-home/api";
+import {
+  type AccessibleStore,
+  fetchTenantStoresLanding,
+  TENANT_LANDING_STALE_TIME,
+} from "@/features/tenant-home/api";
 import {
   displaySettingsKey,
   fetchDisplaySettings,
@@ -117,7 +121,7 @@ export function PatientDetailContainer({ patientRef }: { patientRef: string }) {
   const landing = useAppQuery({
     queryKey: ["tenant", "stores", "landing", userId],
     queryFn: ({ signal }) => fetchTenantStoresLanding(signal),
-    staleTime: Number.POSITIVE_INFINITY,
+    staleTime: TENANT_LANDING_STALE_TIME,
     retry: false,
   });
   const stores = (landing.data?.stores ?? []).filter((candidate) =>
