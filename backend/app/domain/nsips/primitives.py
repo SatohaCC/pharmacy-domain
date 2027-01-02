@@ -5,11 +5,18 @@ import unicodedata
 from typing import Self
 
 from app.domain.foundation.exceptions import DomainValidationError
-from app.domain.foundation.primitives import NonEmptyString
+from app.domain.foundation.primitives import NonEmptyString, StringPrimitive
 
 _FILE_ID_PATTERN = re.compile(r"^[0-9A-Za-z][0-9A-Za-z._-]*$")
 # 旧規約で永続化済みの file_id（先頭 _ / - や 101〜128 文字）を復元互換のため許容する。
 _LEGACY_FILE_ID_PATTERN = re.compile(r"^[0-9A-Za-z_-]{1,128}$")
+_FULLWIDTH_ALNUM_TABLE = str.maketrans(
+    "０１２３４５６７８９ＡＢＣＤＥＦＧＨＩＪＫＬＭＮＯＰＱＲＳＴＵＶＷＸＹＺ"
+    "ａｂｃｄｅｆｇｈｉｊｋｌｍｎｏｐｑｒｓｔｕｖｗｘｙｚ",
+    "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
+)
+_FULLWIDTH_DIGIT_TABLE = str.maketrans("０１２３４５６７８９", "0123456789")
+_WHITESPACE_PATTERN = re.compile(r"\s+")
 
 
 class NsipsFileName(NonEmptyString):
@@ -59,3 +66,26 @@ class NsipsFailureReason(NonEmptyString):
             raise DomainValidationError("NSIPS取込の失敗理由は500文字以内で指定してください。")
         if any(unicodedata.category(char) == "Cc" for char in self.value):
             raise DomainValidationError("NSIPS取込の失敗理由に制御文字は指定できません。")
+
+
+class NsipsInsuranceSymbol(StringPrimitive):
+    """健康保険証の記号（全角英数字を半角化・trim、空文字許容）。"""
+
+    @classmethod
+    def parse(cls, raw: str) -> Self:
+        """全角英数字を半角化し前後空白を除去して生成する（空文字許容）。"""
+        if not isinstance(raw, str):
+            raise DomainValidationError("保険記号は文字列で指定してください。")
+        return cls(raw.translate(_FULLWIDTH_ALNUM_TABLE).strip())
+
+
+class NsipsInsuranceNumber(NonEmptyString):
+    """健康保険証の番号（全角数字を半角化・空白除去、空文字不可）。"""
+
+    @classmethod
+    def parse(cls, raw: str) -> Self:
+        """全角数字を半角化しすべての空白を除去して生成する（空文字不可）。"""
+        if not isinstance(raw, str):
+            raise DomainValidationError("保険番号は文字列で指定してください。")
+        normalized = _WHITESPACE_PATTERN.sub("", raw.translate(_FULLWIDTH_DIGIT_TABLE))
+        return cls(normalized)
