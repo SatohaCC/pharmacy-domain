@@ -11,8 +11,8 @@ from app.application.medication_history.contracts import EventVersion
 nsips_import_file_id_context: ContextVar[str | None] = ContextVar(
     "nsips_import_file_id", default=None
 )
-type NsipsOperationLiteral = Literal["register", "update", "delete", "bulk"]
-type NsipsImportStatusLiteral = Literal["received", "applied", "failed"]
+type NsipsOperationLiteral = Literal["create", "update", "delete"]
+type NsipsImportStatusLiteral = Literal["pending", "applied", "failed"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,6 +41,7 @@ class NsipsImportFileView:
     file_id: str
     operation: NsipsOperationLiteral
     status: NsipsImportStatusLiteral
+    is_bulk: bool
     received_at: datetime
     raw_payload: str = field(repr=False)
     target_event_id: str | None

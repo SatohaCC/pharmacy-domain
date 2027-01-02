@@ -1846,6 +1846,7 @@ nsips_import_files_table = Table(
     Column("file_id", Text, nullable=False),
     Column("operation", Text, nullable=False),
     Column("status", Text, nullable=False),
+    Column("is_bulk", sa.Boolean, nullable=False, server_default=sa.false()),
     Column("received_at", Text, nullable=False),
     Column("received_at_utc", Text, nullable=False),
     Column("raw_payload", Text, nullable=False),
@@ -1865,6 +1866,7 @@ nsips_import_files_table = Table(
         "store_id",
         "file_id",
         "operation",
+        "is_bulk",
         name="uq_nsips_import_files_idempotency",
     ),
     CheckConstraint(
@@ -1872,11 +1874,11 @@ nsips_import_files_table = Table(
         name="ck_nsips_import_files_payload_format",
     ),
     CheckConstraint(
-        "operation IN ('register', 'update', 'delete', 'bulk')",
+        "operation IN ('create', 'update', 'delete')",
         name="ck_nsips_import_files_operation",
     ),
     CheckConstraint(
-        "status IN ('received', 'applied', 'failed')",
+        "status IN ('pending', 'applied', 'failed')",
         name="ck_nsips_import_files_status",
     ),
     Index("idx_nsips_import_files_file", "tenant_id", "store_id", "file_id", "received_at_utc"),

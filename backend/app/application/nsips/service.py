@@ -27,6 +27,7 @@ from app.application.nsips.contracts import (
 from app.application.nsips.ports import (
     NsipsActorContext,
     NsipsAppliedEventSummary,
+    NsipsImportFileRepository,
     NsipsUnitOfWork,
     NsipsUnitOfWorkFactory,
 )
@@ -240,16 +241,12 @@ class NsipsImportService:
             _require_store(uow, ctx, store, "medication_history_write", now)
             parsed_name, named = self._resolve_import_file_name(file_name, "json")
             repo = uow.nsips_import_files
-            existing_ledger = (
-                repo.get_nsips_import_file_by_key(
-                    ctx.tenant_id,
-                    store,
-                    NsipsFileId(parsed_name.file_id),
-                    NsipsOperation(parsed_name.operation),
+            existing_ledger = None
+            effective_operation = NsipsOperation(parsed_name.operation)
+            if named:
+                effective_operation, existing_ledger = self._resolve_ledger_operation_and_existing(
+                    repo, ctx.tenant_id, store, parsed_name
                 )
-                if named
-                else None
-            )
             if existing_ledger is not None and existing_ledger.status is NsipsImportStatus.APPLIED:
                 event = self._applied_ledger_event(uow, ctx, store, existing_ledger)
                 if event is not None:
@@ -270,6 +267,7 @@ class NsipsImportService:
                     store,
                     parsed_name,
                     payload,
+                    operation=effective_operation,
                     payload_format="json",
                     patient_id=CarePatientId.parse(patient_id),
                 )
@@ -340,11 +338,8 @@ class NsipsImportService:
             store = StoreId.parse(store_id)
             _require_store(uow, ctx, store, "medication_history_write", _now)
             parsed_name = self._file_name_parser.parse(file_name)
-            ledger = uow.nsips_import_files.get_nsips_import_file_by_key(
-                ctx.tenant_id,
-                store,
-                NsipsFileId(parsed_name.file_id),
-                NsipsOperation(parsed_name.operation),
+            _, ledger = self._resolve_ledger_operation_and_existing(
+                uow.nsips_import_files, ctx.tenant_id, store, parsed_name
             )
             event = (
                 self._applied_ledger_event(uow, ctx, store, ledger)
@@ -418,7 +413,7 @@ class NsipsImportService:
                 raise _NsipsTargetNotFoundError
             return unlinked
         if summary is not None:
-            if operation is NsipsOperation.REGISTER:
+            if operation is NsipsOperation.CREATE and not ledger.is_bulk:
                 registered = gateway.register_json_reception(
                     tenant_id=ctx.tenant_id,
                     store_id=store,
@@ -489,16 +484,12 @@ class NsipsImportService:
             _require_store(uow, ctx, store, "medication_history_write", now)
             parsed_name, named = self._resolve_import_file_name(file_name, "csv")
             repo = uow.nsips_import_files
-            existing_ledger = (
-                repo.get_nsips_import_file_by_key(
-                    ctx.tenant_id,
-                    store,
-                    NsipsFileId(parsed_name.file_id),
-                    NsipsOperation(parsed_name.operation),
+            existing_ledger = None
+            effective_operation = NsipsOperation(parsed_name.operation)
+            if named:
+                effective_operation, existing_ledger = self._resolve_ledger_operation_and_existing(
+                    repo, ctx.tenant_id, store, parsed_name
                 )
-                if named
-                else None
-            )
             if existing_ledger is not None and existing_ledger.status is NsipsImportStatus.APPLIED:
                 results = self._csv_replay_results(uow, ctx, store, existing_ledger)
                 nsips_import_file_id_context.set(existing_ledger.id.value)
@@ -517,6 +508,7 @@ class NsipsImportService:
                     store,
                     parsed_name,
                     payload,
+                    operation=effective_operation,
                     payload_format="csv",
                 )
             elif existing_ledger.status is NsipsImportStatus.FAILED:
@@ -579,11 +571,8 @@ class NsipsImportService:
             store = StoreId.parse(store_id)
             _require_store(uow, ctx, store, "medication_history_write", now)
             parsed_name = self._file_name_parser.parse(file_name)
-            ledger = uow.nsips_import_files.get_nsips_import_file_by_key(
-                ctx.tenant_id,
-                store,
-                NsipsFileId(parsed_name.file_id),
-                NsipsOperation(parsed_name.operation),
+            _, ledger = self._resolve_ledger_operation_and_existing(
+                uow.nsips_import_files, ctx.tenant_id, store, parsed_name
             )
             if ledger is None or ledger.status is not NsipsImportStatus.APPLIED:
                 raise cause
@@ -726,22 +715,58 @@ class NsipsImportService:
             )
         return results
 
+    def _resolve_ledger_operation_and_existing(
+        self,
+        repo: NsipsImportFileRepository,
+        tenant_id: TenantId,
+        store: StoreId,
+        parsed_name: ParsedNsipsFileName,
+    ) -> tuple[NsipsOperation, NsipsImportFile | None]:
+        """一括（B_）の実効操作種別と既存台帳レコードを解決する。
+
+        一意キー (tenant_id, store_id, file_id, operation, is_bulk) により
+        同一 file_id の A_/U_/B_ を衝突させず独立に管理する。
+        初回 B_ は適用済み A_ 登録があれば UPDATE、無ければ CREATE を選択する。
+        """
+        file_id = NsipsFileId(parsed_name.file_id)
+        if not parsed_name.is_bulk:
+            operation = NsipsOperation(parsed_name.operation)
+            return operation, repo.get_nsips_import_file_by_key(
+                tenant_id, store, file_id, operation, is_bulk=False
+            )
+        existing_bulk_create = repo.get_nsips_import_file_by_key(
+            tenant_id, store, file_id, NsipsOperation.CREATE, is_bulk=True
+        )
+        if existing_bulk_create is not None:
+            return NsipsOperation.CREATE, existing_bulk_create
+        existing_bulk_update = repo.get_nsips_import_file_by_key(
+            tenant_id, store, file_id, NsipsOperation.UPDATE, is_bulk=True
+        )
+        if existing_bulk_update is not None:
+            return NsipsOperation.UPDATE, existing_bulk_update
+        existing_a_create = repo.get_nsips_import_file_by_key(
+            tenant_id, store, file_id, NsipsOperation.CREATE, is_bulk=False
+        )
+        if existing_a_create is not None and existing_a_create.status is NsipsImportStatus.APPLIED:
+            return NsipsOperation.UPDATE, None
+        return NsipsOperation.CREATE, None
+
     def _resolve_import_file_name(
         self, file_name: str | None, extension: str
     ) -> tuple[ParsedNsipsFileName, bool]:
         if file_name is not None:
             return self._file_name_parser.parse(file_name), True
         raw_id = self._ids.new_id()
-        file_id = (
-            "".join(
-                char if char.isascii() and (char.isalnum() or char in "-_") else "-"
-                for char in raw_id
-            )[:128]
-            or "legacy"
-        )
+        sanitized = "".join(
+            char if char.isascii() and (char.isalnum() or char in "-_.") else "-" for char in raw_id
+        ).lstrip("-_.")[:100]
+        file_id = sanitized or "legacy"
         return (
             ParsedNsipsFileName(
-                file_name=f"A{file_id}.{extension}", operation="register", file_id=file_id
+                file_name=f"A_{file_id}.{extension}",
+                operation="create",
+                file_id=file_id,
+                is_bulk=False,
             ),
             False,
         )
@@ -755,6 +780,7 @@ class NsipsImportService:
         parsed_name: ParsedNsipsFileName,
         payload: str,
         *,
+        operation: NsipsOperation,
         payload_format: Literal["json", "csv"],
         patient_id: CarePatientId | None = None,
     ) -> NsipsImportFile:
@@ -764,10 +790,11 @@ class NsipsImportService:
             store_id=store,
             file_name=NsipsFileName(parsed_name.file_name),
             file_id=NsipsFileId(parsed_name.file_id),
-            operation=NsipsOperation(parsed_name.operation),
+            operation=operation,
             received_at=now,
             raw_payload=payload,
             recorded_by=ctx.user.id,
+            is_bulk=parsed_name.is_bulk,
             payload_format=payload_format,
             patient_id=patient_id,
         )
@@ -946,6 +973,7 @@ class NsipsImportService:
             file_id=record.file_id.value,
             operation=cast(NsipsOperationLiteral, record.operation.value),
             status=cast(NsipsImportStatusLiteral, record.status.value),
+            is_bulk=record.is_bulk,
             received_at=record.received_at.value,
             raw_payload=record.raw_payload if include_raw_payload else "",
             target_event_id=record.target_event_id.value if record.target_event_id else None,

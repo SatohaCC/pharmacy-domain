@@ -306,6 +306,13 @@ def _resolve_application_category_defaults(
             _CONFLICT_ACTIONS,
         )
     if isinstance(exc, ApplicationValidationError):
+        if exc.code == "NSIPS_INVALID_FILENAME":
+            return (
+                400,
+                "入力内容を確認してください",
+                "ファイル名の形式をご確認のうえ、修正して再度お試しください。",
+                _INPUT_ACTIONS,
+            )
         return (
             422,
             "入力内容を確認してください",

@@ -26,25 +26,36 @@ _PROCESSED_AT = AwareDatetime(datetime(2026, 2, 1, 1, 1, tzinfo=UTC))
 _REPROCESSED_AT = AwareDatetime(datetime(2026, 2, 1, 1, 5, tzinfo=UTC))
 
 
-def _received_file(*, raw_payload: str = "secret-raw-payload") -> NsipsImportFile:
+def _received_file(
+    *,
+    raw_payload: str = "secret-raw-payload",
+    is_bulk: bool = False,
+) -> NsipsImportFile:
     return NsipsImportFile.receive(
         id=NsipsImportFileId("imp-001"),
         tenant_id=_TENANT,
         store_id=_STORE,
-        file_name=NsipsFileName("A20260201001.csv"),
+        file_name=NsipsFileName("A_20260201001.csv"),
         file_id=NsipsFileId("20260201001"),
-        operation=NsipsOperation.REGISTER,
+        operation=NsipsOperation.CREATE,
         received_at=_RECEIVED_AT,
         raw_payload=raw_payload,
         recorded_by=_ACTOR,
+        is_bulk=is_bulk,
     )
+
+
+def test_nsips_enums_match_new_specification() -> None:
+    assert [op.value for op in NsipsOperation] == ["create", "update", "delete"]
+    assert [st.value for st in NsipsImportStatus] == ["pending", "applied", "failed"]
 
 
 def test_nsips_import_file_receive_and_mark_applied_transitions_state() -> None:
     # 準備: 受信直後の台帳レコードを生成する
     received = _received_file(raw_payload="秘密の生データ行")
 
-    assert received.status == NsipsImportStatus.RECEIVED
+    assert received.status == NsipsImportStatus.PENDING
+    assert received.is_bulk is False
     assert received.target_event_id is None
     assert received.target_event_ids == ()
     assert received.processed_at is None
@@ -52,6 +63,11 @@ def test_nsips_import_file_receive_and_mark_applied_transitions_state() -> None:
     assert received.retention_until is None
     # repr へ生データが露出しないこと
     assert "秘密の生データ行" not in repr(received)
+
+    # 一括受信フラグ is_bulk=True を保持できること
+    bulk_received = _received_file(is_bulk=True)
+    assert bulk_received.operation == NsipsOperation.CREATE
+    assert bulk_received.is_bulk is True
 
     # 操作: 適用済みへ遷移させる
     event_id = CareEventId("event-001")
@@ -123,15 +139,29 @@ def test_nsips_file_name_rejects_invalid_values(invalid_name: str) -> None:
 
 
 @pytest.mark.parametrize(
+    "valid_file_id",
+    [
+        "20260722.001",
+        "20260722-0001_a",
+        "A" * 100,
+    ],
+)
+def test_nsips_file_id_accepts_valid_values(valid_file_id: str) -> None:
+    assert NsipsFileId(valid_file_id).value == valid_file_id
+
+
+@pytest.mark.parametrize(
     "invalid_file_id",
     [
         "",
         "   ",
+        ".001",
+        "-001",
+        "_001",
         "has space",
         "path/sep",
-        "dot.id",
         "日本語ID",
-        "x" * 129,
+        "x" * 101,
     ],
 )
 def test_nsips_file_id_rejects_invalid_values(invalid_file_id: str) -> None:
