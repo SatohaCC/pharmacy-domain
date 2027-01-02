@@ -150,7 +150,7 @@ test("テナント永続シェルでヘッダーが再レンダリングされ�
     await request.post("/api/auth/logout", { headers: CSRF_HEADERS });
   });
 
-  await test.step("法人管理者は常駐ヘッダー非再レンダリングで孤立8画面を含む14項目を遷移できる", async () => {
+  await test.step("法人管理者は4項目の共通ヘッダーと14項目の管理メニューで各画面へ遷移できる", async () => {
     await page.goto("/login");
     const login = page.getByRole("form", { name: "法人ログイン" });
     await login.getByRole("textbox", { name: /法人Key/ }).fill(tenant.corporationKey);
@@ -161,8 +161,13 @@ test("テナント永続シェルでヘッダーが再レンダリングされ�
 
     const header = page.locator("[data-tenant-console] header");
     await expect(header).toBeVisible();
-    await expect(header.getByText("法人管理", { exact: true })).toBeVisible();
-    await expect(header.getByText("法人管理者", { exact: true })).toBeVisible();
+    await expect(header.getByRole("link", { name: "トップページ" })).toHaveAttribute(
+      "href",
+      "/tenant",
+    );
+    await expect(header.getByRole("link", { name: "患者一覧" })).toBeVisible();
+    await expect(header.getByText("店舗未選択")).toBeVisible();
+    await expect(header.getByRole("link")).toHaveCount(2);
     await expect(page.locator("header")).toHaveCount(1);
     await expect(page.locator("main#main-content")).toHaveCount(1);
 
@@ -229,9 +234,6 @@ test("テナント永続シェルでヘッダーが再レンダリングされ�
       await assertTenantHeaderPreserved(page, linkName);
     }
 
-    // サイドバー折りたたみ状態がパンくず経由のクライアント遷移をまたいで維持される。
-    await page.getByRole("button", { name: "サイドメニューを閉じる" }).click();
-    await expect(page.getByRole("navigation", { name: "法人・店舗管理メニュー" })).toHaveCount(0);
     await page
       .getByRole("navigation", { name: "パンくずリスト" })
       .getByRole("link", { name: "自法人情報" })
@@ -240,12 +242,14 @@ test("テナント永続シェルでヘッダーが再レンダリングされ�
     await expect(
       page.getByRole("heading", { level: 1, name: "自法人情報・法人間関係" }),
     ).toBeVisible();
-    await expect(page.getByRole("navigation", { name: "法人・店舗管理メニュー" })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "サイドメニューを開く" })).toBeVisible();
-    await page.getByRole("button", { name: "サイドメニューを開く" }).click();
     await expect(page.getByRole("navigation", { name: "法人・店舗管理メニュー" })).toBeVisible();
 
-    await header.getByRole("button", { name: "ログアウト" }).click();
+    await header.getByRole("link", { name: "トップページ" }).click();
+    await page.waitForURL("**/tenant");
+    await page
+      .getByRole("region", { name: "よく使う機能" })
+      .getByRole("button", { name: "ログアウト" })
+      .click();
     await page.waitForURL("**/login");
   });
 
@@ -278,7 +282,12 @@ test("テナント永続シェルでヘッダーが再レンダリングされ�
     await expect(page.locator("header")).toHaveCount(1);
     await expect(page.locator("main#main-content")).toHaveCount(1);
 
-    await page.getByRole("button", { name: "ログアウト" }).click();
+    await page.getByRole("link", { name: "トップページ" }).click();
+    await page.waitForURL("**/tenant");
+    await page
+      .getByRole("region", { name: "よく使う機能" })
+      .getByRole("button", { name: "ログアウト" })
+      .click();
     await page.waitForURL("**/login");
   });
 
@@ -311,8 +320,10 @@ test("テナント永続シェルでヘッダーが再レンダリングされ�
     await expect(page.locator("header")).toHaveCount(1);
     await expect(page.locator("main#main-content")).toHaveCount(1);
 
+    await page.getByRole("link", { name: "トップページ" }).click();
+    await page.waitForURL("**/tenant/stores");
     await page
-      .locator("[data-tenant-console] header")
+      .getByRole("region", { name: "よく使う機能" })
       .getByRole("link", { name: "研修・資格実績" })
       .click();
     await page.waitForURL("**/tenant/professional-development");
@@ -322,7 +333,12 @@ test("テナント永続シェルでヘッダーが再レンダリングされ�
     await expect(page.locator("header")).toHaveCount(1);
     await expect(page.locator("main#main-content")).toHaveCount(1);
 
-    await page.getByRole("button", { name: "ログアウト" }).click();
+    await page.getByRole("link", { name: "トップページ" }).click();
+    await page.waitForURL("**/tenant/stores");
+    await page
+      .getByRole("region", { name: "よく使う機能" })
+      .getByRole("button", { name: "ログアウト" })
+      .click();
     await page.waitForURL("**/login");
   });
 });
