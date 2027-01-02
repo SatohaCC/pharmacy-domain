@@ -15957,6 +15957,7 @@ export interface components {
       file_id: string;
       file_name: string;
       id: string;
+      is_bulk: boolean;
       operation: components["schemas"]["NsipsOperationLiteral"];
       processed_at: string | null;
       raw_payload: string;
@@ -15967,8 +15968,8 @@ export interface components {
       target_event_id: string | null;
       target_event_ids: Array<string>;
     };
-    NsipsImportStatusLiteral: "received" | "applied" | "failed";
-    NsipsOperationLiteral: "register" | "update" | "delete" | "bulk";
+    NsipsImportStatusLiteral: "pending" | "applied" | "failed";
+    NsipsOperationLiteral: "create" | "update" | "delete";
     NsipsPolicy: "reopen" | "keep_completed";
     NsipsRecompleteRequest: {
       base_version: number;

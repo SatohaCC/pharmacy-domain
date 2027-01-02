@@ -12,8 +12,9 @@ class ParsedNsipsFileName:
     """NSIPS ファイル名から判定した操作種別と file_id。"""
 
     file_name: str
-    operation: Literal["register", "update", "delete", "bulk"]
+    operation: Literal["create", "update", "delete"]
     file_id: str
+    is_bulk: bool = False
 
 
 class NsipsFileNameParser(Protocol):

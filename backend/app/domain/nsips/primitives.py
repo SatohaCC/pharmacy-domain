@@ -1,9 +1,15 @@
 """NSIPS 取込台帳のドメインプリミティブ。"""
 
+import re
 import unicodedata
+from typing import Self
 
 from app.domain.foundation.exceptions import DomainValidationError
 from app.domain.foundation.primitives import NonEmptyString
+
+_FILE_ID_PATTERN = re.compile(r"^[0-9A-Za-z][0-9A-Za-z._-]*$")
+# 旧規約で永続化済みの file_id（先頭 _ / - や 101〜128 文字）を復元互換のため許容する。
+_LEGACY_FILE_ID_PATTERN = re.compile(r"^[0-9A-Za-z_-]{1,128}$")
 
 
 class NsipsFileName(NonEmptyString):
@@ -20,16 +26,28 @@ class NsipsFileName(NonEmptyString):
 
 
 class NsipsFileId(NonEmptyString):
-    """NSIPS ファイル名から抽出した論理識別子（1〜128文字、英数字・ハイフン・アンダースコア）。"""
+    """NSIPS の論理ファイル識別子（1〜100文字、先頭英数字、英数字と . _ - のみ）。"""
 
     def validate(self) -> None:
         super().validate()
-        if len(self.value) > 128 or not all(
-            char.isascii() and (char.isalnum() or char in "-_") for char in self.value
-        ):
+        if len(self.value) > 100 or _FILE_ID_PATTERN.fullmatch(self.value) is None:
             raise DomainValidationError(
-                "NSIPSファイルIDは128文字以内の英数字・ハイフン・アンダースコアで指定してください。"
+                "NSIPSファイルIDは100文字以内で先頭を英数字とし、"
+                "英数字・ドット・ハイフン・アンダースコアで指定してください。"
             )
+
+    @classmethod
+    def from_persisted(cls, raw: str) -> Self:
+        """永続化済みのファイルIDを復元する（旧規約の先頭 _ / -・101〜128文字を互換許容）。"""
+        if not isinstance(raw, str) or not raw or raw != raw.strip():
+            raise DomainValidationError("永続化済みのNSIPSファイルIDの形式が正しくありません。")
+        if len(raw) <= 100 and _FILE_ID_PATTERN.fullmatch(raw) is not None:
+            return cls(raw)
+        if _LEGACY_FILE_ID_PATTERN.fullmatch(raw) is not None:
+            instance = object.__new__(cls)
+            object.__setattr__(instance, "value", raw)
+            return instance
+        raise DomainValidationError("永続化済みのNSIPSファイルIDの形式が正しくありません。")
 
 
 class NsipsFailureReason(NonEmptyString):

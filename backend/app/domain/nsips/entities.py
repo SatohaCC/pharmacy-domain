@@ -27,6 +27,7 @@ class NsipsImportFile:
     received_at: AwareDatetime
     raw_payload: str = field(repr=False)
     recorded_by: UserId
+    is_bulk: bool = False
     target_event_id: CareEventId | None = None
     target_event_ids: tuple[CareEventId, ...] = ()
     processed_at: AwareDatetime | None = None
@@ -62,8 +63,9 @@ class NsipsImportFile:
         retention_until: AwareDatetime | None = None,
         payload_format: Literal["json", "csv"] | None = None,
         patient_id: CarePatientId | None = None,
+        is_bulk: bool = False,
     ) -> NsipsImportFile:
-        """受信直後（RECEIVED）の台帳レコードを生成する。"""
+        """受信直後（PENDING）の台帳レコードを生成する。"""
         return cls(
             id=id,
             tenant_id=tenant_id,
@@ -71,10 +73,11 @@ class NsipsImportFile:
             file_name=file_name,
             file_id=file_id,
             operation=operation,
-            status=NsipsImportStatus.RECEIVED,
+            status=NsipsImportStatus.PENDING,
             received_at=received_at,
             raw_payload=raw_payload,
             recorded_by=recorded_by,
+            is_bulk=is_bulk,
             retention_until=retention_until,
             payload_format=payload_format,
             patient_id=patient_id,

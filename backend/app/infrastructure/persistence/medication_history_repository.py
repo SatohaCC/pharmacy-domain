@@ -523,12 +523,13 @@ def _nsips_import_file(row: RowMapping) -> NsipsImportFile:
         tenant_id=TenantId(row.tenant_id),
         store_id=StoreId(row.store_id),
         file_name=NsipsFileName(row.file_name),
-        file_id=NsipsFileId(row.file_id),
+        file_id=NsipsFileId.from_persisted(row.file_id),
         operation=NsipsOperation(row.operation),
         status=NsipsImportStatus(row.status),
         received_at=AwareDatetime(datetime.fromisoformat(row.received_at)),
         raw_payload=row.raw_payload,
         recorded_by=UserId(row.recorded_by),
+        is_bulk=bool(row.is_bulk),
         target_event_id=CareEventId(row.target_event_id) if row.target_event_id else None,
         target_event_ids=tuple(
             CareEventId(str(event_id)) for event_id in (row.target_event_ids or [])
@@ -2364,6 +2365,7 @@ class SqlAlchemyMedicationHistoryRepository:
                     file_id=record.file_id.value,
                     operation=record.operation.value,
                     status=record.status.value,
+                    is_bulk=record.is_bulk,
                     received_at=record.received_at.value.isoformat(),
                     received_at_utc=_canonical_utc(record.received_at.value),
                     raw_payload=record.raw_payload,
@@ -2456,6 +2458,8 @@ class SqlAlchemyMedicationHistoryRepository:
         store_id: StoreId,
         file_id: NsipsFileId,
         operation: NsipsOperation,
+        *,
+        is_bulk: bool = False,
     ) -> NsipsImportFile | None:
         table = nsips_import_files_table
         row = (
@@ -2465,6 +2469,7 @@ class SqlAlchemyMedicationHistoryRepository:
                     table.c.store_id == store_id.value,
                     table.c.file_id == file_id.value,
                     table.c.operation == operation.value,
+                    table.c.is_bulk == is_bulk,
                 )
             )
             .mappings()

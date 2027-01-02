@@ -51,6 +51,8 @@ class NsipsImportFileRepository(Protocol):
         store_id: StoreId,
         file_id: NsipsFileId,
         operation: NsipsOperation,
+        *,
+        is_bulk: bool = False,
     ) -> NsipsImportFile | None: ...
 
     def find_newer_applied_target(
