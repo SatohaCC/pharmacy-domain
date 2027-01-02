@@ -80,6 +80,33 @@ sources:
 | NSIPSファイル名 | `NsipsFileName` | Primitive | `nsips/primitives.py` | 受信ファイル名（1〜255文字、制御文字・パス区切り不可）。 | — |
 | NSIPSファイルID | `NsipsFileId` | Primitive | `nsips/primitives.py` | ファイル名から抽出した論理識別子（1〜100文字、先頭英数字、英数字・ドット・ハイフン・アンダースコア）。 | （店舗・ファイルID・操作・一括フラグ）の組で再送を冪等に扱う |
 | NSIPS取込失敗理由 | `NsipsFailureReason` | Primitive | `nsips/primitives.py` | 取込失敗時の安全な失敗理由（1〜500文字、制御文字不可）。 | 生データや患者識別子を含めない |
+| NSIPS保険記号 | `NsipsInsuranceSymbol` | Primitive | `nsips/primitives.py` | 健康保険証の記号（全角英数字を半角化・trim、空文字許容）。 | 記号なし保険を許容する |
+| NSIPS保険番号 | `NsipsInsuranceNumber` | Primitive | `nsips/primitives.py` | 健康保険証の番号（全角数字を半角化・空白除去、空文字不可）。 | 保険者番号とは別 |
+| NSIPS患者性別区分 | `GenderEnum` | VO | `nsips/value_objects.py` | NSIPS 患者性別区分（`male`・`female`・`unknown`）。 | — |
+| NSIPS算定区分 | `BillingPointCategory` | VO | `nsips/value_objects.py` | NSIPS 算定点数区分（`base` 基本料・`addition` 加算）。 | — |
+| NSIPS薬品情報区分 | `DrugInfoCategory` | VO | `nsips/value_objects.py` | NSIPS 薬品情報区分（`drug`・`medical_material`）。 | 未知値は `drug` へフォールバック |
+| 診療報酬点数表区分 | `MedicalScoreType` | VO | `nsips/value_objects.py` | 別表1: 診療報酬点数表区分（`1` 医科・`3` 歯科）。 | 未知値は `1` へフォールバック |
+| 性別コード | `GenderCode` | VO | `nsips/value_objects.py` | 別表5: 性別コード（`1` 男・`2` 女）。 | 未知値は `1` へフォールバック |
+| 一部負担金区分コード | `CopayCategoryCode` | VO | `nsips/value_objects.py` | 別表6: 一部負担金区分コード（`1`・`2`・`3`・`5`）。 | — |
+| 保険種別コード | `InsuranceTypeCode` | VO | `nsips/value_objects.py` | 別表7: 保険種別コード（`1`・`2`・`7`）。 | — |
+| 被保険者区分 | `InsuredType` | VO | `nsips/value_objects.py` | 別表8: 被保険者／被扶養者区分（`1`・`2`）。 | — |
+| 職務上事由コード | `WorkReasonCode` | VO | `nsips/value_objects.py` | 別表9: 職務上事由コード（`1`・`2`・`3`）。 | — |
+| 残薬確認対応フラグ | `ResidualDrugAction` | VO | `nsips/value_objects.py` | 別表11: 残薬確認対応フラグ（`1`・`2`）。 | — |
+| 処方箋備考種別コード | `RemarkTypeCategory` | VO | `nsips/value_objects.py` | 別表12: 処方箋備考種別コード（`1` 一包化・`2` 粉砕）。 | — |
+| 剤形区分コード | `DosageFormCategory` | VO | `nsips/value_objects.py` | 別表13: 剤形区分コード（`1`〜`6`・`9`）。 | — |
+| 用法補足区分コード | `UsageSupplementCategory` | VO | `nsips/value_objects.py` | 別表14: 用法補足区分コード（`1`〜`9`）。 | — |
+| 薬品コード種別 | `MedicineCodeType` | VO | `nsips/value_objects.py` | 別表15: 薬品コード種別（`1`・`2`・`4`・`6`・`7`）。 | — |
+| 薬品補足区分コード | `MedicineSupplementCategory` | VO | `nsips/value_objects.py` | 別表16: 薬品補足区分コード（`1`〜`8`）。 | — |
+| NSIPS患者情報 | `NsipsPatient` | VO | `nsips/value_objects.py` | 正規化済み患者・保険情報（氏名100字・住所255字・全角カナ・生年月日 `1900-01-01 <= d <= as_of`）。 | 未来日検証は `as_of` 引数で受ける |
+| NSIPS麻薬施用情報 | `NsipsNarcoticInfo` | VO | `nsips/value_objects.py` | 麻薬処方箋時の免許番号・患者住所・電話番号。 | — |
+| NSIPS処方箋備考 | `NsipsRemark` | VO | `nsips/value_objects.py` | 処方箋備考の連番・種別コード・テキスト。 | — |
+| NSIPS用法補足 | `NsipsRpUsageSupplement` | VO | `nsips/value_objects.py` | RP剤ごとの用法補足（区分コード・補足テキスト・JAMI補足用法・部位コード）。 | — |
+| NSIPS薬品補足 | `NsipsDrugSupplement` | VO | `nsips/value_objects.py` | 薬品明細ごとの補足情報（区分コード・補足テキスト・JAMI補足用法コード）。 | — |
+| NSIPS薬品明細 | `NsipsDrug` | VO | `nsips/value_objects.py` | RP剤に属する薬品明細（`uneven_doses` 先頭5要素切り詰め・補足リスト）。 | — |
+| NSIPS RP剤グループ | `NsipsRpGroup` | VO | `nsips/value_objects.py` | RP番号1〜999の剤単位情報（用法・用法補足・薬品明細リスト）。 | — |
+| NSIPS処方調剤情報 | `NsipsPrescription` | VO | `nsips/value_objects.py` | 処方箋交付・調剤日・麻薬情報・備考・RP剤リストを束ねる構造化情報。 | — |
+| NSIPS算定点数明細 | `NsipsBillingPoint` | VO | `nsips/value_objects.py` | 算定コード・項目名・点数・算定区分の明細。 | — |
+| NSIPS算定点数情報 | `NsipsBilling` | VO | `nsips/value_objects.py` | 算定点数明細リストを保持する情報。 | — |
 
 ## 薬歴・服薬ケア（未実装）
 
