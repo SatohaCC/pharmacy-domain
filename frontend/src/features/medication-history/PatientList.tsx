@@ -15,7 +15,7 @@ import type { PatientIdentity } from "./schemas";
 
 export interface PatientListItem {
   patient_id: string;
-  patient: Pick<PatientIdentity, "full_name" | "full_name_kana" | "birth_date">;
+  patient: Pick<PatientIdentity, "full_name" | "full_name_kana" | "birth_date" | "public_ref">;
   last_event_at: string | null;
   previous_event_at: string | null;
   own_store_record_count: number;

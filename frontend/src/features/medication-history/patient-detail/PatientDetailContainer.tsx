@@ -10,6 +10,12 @@ import {
   fetchTenantStoresLanding,
   TENANT_LANDING_STALE_TIME,
 } from "@/features/tenant-home/api";
+import { usePatientTabsContext } from "@/features/tenant-home/PatientTabsContext";
+import {
+  extractPatientRefFromPathname,
+  hasDraftChanges,
+  MAX_PATIENT_DETAIL_TABS,
+} from "@/features/tenant-home/patientTabs";
 import {
   displaySettingsKey,
   fetchDisplaySettings,
@@ -52,6 +58,10 @@ const TABS: { value: PatientDetailTab; label: string }[] = [
   { value: "remaining_medication", label: "残薬確認" },
 ];
 
+function isPatientDetailTab(value: string | undefined): value is PatientDetailTab {
+  return value !== undefined && TABS.some((tab) => tab.value === value);
+}
+
 function canWriteStore(store: AccessibleStore): boolean {
   return store.access_mode === "full" && store.permissions.includes("medication_history_write");
 }
@@ -62,24 +72,58 @@ function buildDetailUrl(patientRef: string, storeId: string, receptionId: string
   return `/tenant/patients/${encodeURIComponent(patientRef)}?${params.toString()}`;
 }
 
-/** 患者詳細画面。URL の店舗・受付指定を単一の真実として3カラムを連動させる。 */
+/** 患者詳細画面。URL の店舗・受付指定を単一の真実として3カラムを連動させ、タブセッションと同期する。 */
 export function PatientDetailContainer({ patientRef }: { patientRef: string }) {
+  const patientTabs = usePatientTabsContext();
+
+  // 直接 URL アクセスであっても、既存タブ以外で上限5人を超えている場合は開かない。
+  const isBlockedByTabLimit = Boolean(
+    patientTabs &&
+      !patientTabs.hasTab(patientRef) &&
+      patientTabs.tabs.length >= MAX_PATIENT_DETAIL_TABS,
+  );
+  if (isBlockedByTabLimit) {
+    // Shell 側の tabLimitError Alert と二重の role="alert" にならないよう、表示中の場合は補助テキストで案内する。
+    if (patientTabs?.tabLimitError) {
+      return <p>不要なタブを閉じてからもう一度開いてください。</p>;
+    }
+    return (
+      <Alert tone="warning" role="alert">
+        患者詳細タブは同時に{MAX_PATIENT_DETAIL_TABS}
+        人までしか開けません。不要なタブを閉じてからもう一度開いてください。
+      </Alert>
+    );
+  }
+
+  // 店舗切替時は既存の各パネルの key と prevContextKey で状態をリセットするため、患者単位でマウントを保つ。
+  return <PatientDetailInner key={patientRef} patientRef={patientRef} />;
+}
+
+function PatientDetailInner({ patientRef }: { patientRef: string }) {
   const tenantConsole = useTenantConsoleContext();
+  const patientTabs = usePatientTabsContext();
   const searchParams = useSearchParams();
   const searchString = searchParams.toString();
+  const initialTabSession = patientTabs?.getTab(patientRef);
+
   const [receptionId, setReceptionId] = useState<string | null>(() =>
     searchParams.get("receptionId"),
   );
   const [requestedStoreId, setRequestedStoreId] = useState<string | null>(() =>
     searchParams.get("storeId"),
   );
-  const [activeTab, setActiveTab] = useState<PatientDetailTab>("timeline");
+  const [activeTab, setActiveTab] = useState<PatientDetailTab>(() =>
+    isPatientDetailTab(initialTabSession?.activeDetailTab)
+      ? initialTabSession.activeDetailTab
+      : "timeline",
+  );
   const [page, setPage] = useState(1);
   const [draftState, setDraftState] = useState<{ key: string; entries: Record<string, string> }>({
     key: "",
     entries: {},
   });
   const latestSyncedRef = useRef(false);
+  const hasRegisteredOnMountRef = useRef(false);
   const userId = tenantConsole?.currentUser.id ?? "";
   const sessionRevision = useAuthSessionRevision();
 
@@ -173,9 +217,22 @@ export function PatientDetailContainer({ patientRef }: { patientRef: string }) {
   const latestEventRef = detail.data?.latest_event_ref ?? null;
   const savedEntries = selectedEvent ? eventEntries(selectedEvent) : {};
   // 選択中受付が変わったときだけ項目単位の記載欄を初期化する。
+  // タブセッションに同一受付の未保存下書きがある場合は、サーバー版が進んでいても下書きを保護する（versionは自動更新しない）。
   const selectedKey = selectedEvent ? `${selectedEvent.id}:${selectedEvent.version}` : "";
   if (draftState.key !== selectedKey) {
-    const initialEntries: Record<string, string> = selectedEvent ? { ...savedEntries } : {};
+    const storedDraft = patientTabs?.getTab(patientRef)?.draft ?? null;
+    const canRestoreStoredDraft = Boolean(
+      selectedEvent &&
+        storedDraft &&
+        storedDraft.eventId === selectedEvent.id &&
+        hasDraftChanges(storedDraft),
+    );
+    const initialEntries: Record<string, string> =
+      canRestoreStoredDraft && storedDraft
+        ? { ...savedEntries, ...storedDraft.draftEntries }
+        : selectedEvent
+          ? { ...savedEntries }
+          : {};
     if (selectedEvent) {
       for (const itemKey of checklistItems(selectedEvent)) {
         initialEntries[itemKey] ??= "";
@@ -184,8 +241,24 @@ export function PatientDetailContainer({ patientRef }: { patientRef: string }) {
     setDraftState({ key: selectedKey, entries: initialEntries });
   }
   const draftEntries = draftState.entries;
+  const isSavingAnyDraft = recordDraft.isPending || Boolean(patientTabs?.isSavingTabs);
   function handleDraftEntryChange(itemKey: string, value: string) {
-    setDraftState({ key: selectedKey, entries: { ...draftEntries, [itemKey]: value } });
+    if (patientTabs?.isSavingTabs) return;
+    const nextEntries = { ...draftEntries, [itemKey]: value };
+    setDraftState({ key: selectedKey, entries: nextEntries });
+    if (patientTabs && selectedEvent) {
+      patientTabs.setTabDraft(patientRef, {
+        eventId: selectedEvent.id,
+        eventStoreId: selectedEvent.store_id,
+        version: selectedEvent.version,
+        savedEntries: { ...savedEntries },
+        draftEntries: nextEntries,
+      });
+    }
+  }
+  function handleSelectDetailTab(nextTab: PatientDetailTab) {
+    setActiveTab(nextTab);
+    patientTabs?.setTabActiveDetailTab(patientRef, nextTab);
   }
   // 未保存変更の有無と、確定プレビューに使う保存済み本文（チェック項目順）を求める。
   const hasUnsavedDraft = selectedEvent
@@ -217,7 +290,30 @@ export function PatientDetailContainer({ patientRef }: { patientRef: string }) {
         detailData.latest_event_ref !== null &&
         detailData.selected_event?.public_ref !== detailData.latest_event_ref));
 
+  // 初回マウント時のみタブを登録し、以降の詳細再取得では既存タブのメタ情報同期だけを行って閉じたタブの復活を防ぐ。
+  const registerOrSyncTab = patientTabs?.registerOrSyncTab;
+  const syncTabMeta = patientTabs?.syncTabMeta;
+  const setTabReceptionId = patientTabs?.setTabReceptionId;
+  useEffect(() => {
+    if (!store || !detailData || isStaleDetail) {
+      return;
+    }
+    const tabInput = {
+      patientRef,
+      storeId: store.id,
+      label: detailData.profile.full_name || "氏名未登録",
+      receptionId: detailData.selected_event?.public_ref ?? null,
+    };
+    if (!hasRegisteredOnMountRef.current) {
+      hasRegisteredOnMountRef.current = true;
+      registerOrSyncTab?.(tabInput);
+      return;
+    }
+    syncTabMeta?.(tabInput);
+  }, [detailData, isStaleDetail, patientRef, registerOrSyncTab, store, syncTabMeta]);
+
   // receptionId 未指定時は最新の実績受付へ URL を同期する（実績0件なら付与しない）。
+  const getIntendedPathname = patientTabs?.getIntendedPathname;
   useEffect(() => {
     if (
       !store ||
@@ -229,17 +325,42 @@ export function PatientDetailContainer({ patientRef }: { patientRef: string }) {
     ) {
       return;
     }
+    // 別画面・別患者へのクライアント遷移が進行中の場合は replaceState による遷移キャンセルを防ぐ。
+    if (extractPatientRefFromPathname(window.location.pathname) !== patientRef) {
+      return;
+    }
+    const intendedPathname = getIntendedPathname?.() ?? null;
+    if (
+      intendedPathname !== null &&
+      extractPatientRefFromPathname(intendedPathname) !== patientRef
+    ) {
+      return;
+    }
     latestSyncedRef.current = true;
     const url = buildDetailUrl(patientRef, store.id, latestEventRef);
     window.history.replaceState(null, "", url);
     setReceptionId(latestEventRef);
-  }, [detailData, isStaleDetail, latestEventRef, patientRef, receptionId, store]);
+    setTabReceptionId?.(patientRef, latestEventRef);
+  }, [
+    detailData,
+    getIntendedPathname,
+    isStaleDetail,
+    latestEventRef,
+    patientRef,
+    receptionId,
+    setTabReceptionId,
+    store,
+  ]);
 
   function selectReception(nextRef: string) {
-    if (!store) return;
+    if (!store || isSavingAnyDraft) return;
+    if (nextRef !== receptionId) {
+      patientTabs?.setTabDraft(patientRef, null);
+    }
     latestSyncedRef.current = true;
     window.history.pushState(null, "", buildDetailUrl(patientRef, store.id, nextRef));
     setReceptionId(nextRef);
+    setTabReceptionId?.(patientRef, nextRef);
   }
 
   if (landing.isLoading) {
@@ -274,6 +395,16 @@ export function PatientDetailContainer({ patientRef }: { patientRef: string }) {
   }
 
   const patientDetail = detail.data;
+  const tabSaveError = patientTabs?.getTab(patientRef)?.saveError ?? null;
+  const storedTabDraft = patientTabs?.getTab(patientRef)?.draft ?? null;
+  const hasDraftVersionConflict = Boolean(
+    selectedEvent &&
+      storedTabDraft &&
+      storedTabDraft.eventId === selectedEvent.id &&
+      storedTabDraft.version !== selectedEvent.version &&
+      hasDraftChanges(storedTabDraft),
+  );
+  const hasOtherAlert = Boolean(patientTabs?.tabActionError || tabSaveError);
   const canWrite = canWriteStore(store);
   const isReadOnly = store.access_mode === "read_only";
   // 記載・確定は表示対象店舗の利用モードと、対象受付の記録元店舗の権限・状態で判定する。
@@ -302,6 +433,26 @@ export function PatientDetailContainer({ patientRef }: { patientRef: string }) {
 
   return (
     <div {...stylex.props(styles.root)}>
+      {tabSaveError &&
+        (patientTabs?.tabActionError ? (
+          <p {...stylex.props(styles.mutedText)}>
+            この患者の下書き保存に失敗しました: {tabSaveError}
+          </p>
+        ) : (
+          <Alert tone="error" role="alert">
+            この患者の下書き保存に失敗しました: {tabSaveError}
+          </Alert>
+        ))}
+      {hasDraftVersionConflict &&
+        (hasOtherAlert ? (
+          <p {...stylex.props(styles.mutedText)}>
+            他の画面または担当者によりサーバー側の薬歴が更新されています。未保存の下書きは保持していますので、内容を確認してから保存し直してください。
+          </p>
+        ) : (
+          <Alert tone="warning" role="alert">
+            他の画面または担当者によりサーバー側の薬歴が更新されています。未保存の下書きは保持していますので、内容を確認してから保存し直してください。
+          </Alert>
+        ))}
       <div {...stylex.props(styles.columns)}>
         <section {...stylex.props(styles.panel)} aria-label="患者プロフィール">
           <PatientProfilePanel
@@ -409,17 +560,30 @@ export function PatientDetailContainer({ patientRef }: { patientRef: string }) {
                 onDraftEntryChange={handleDraftEntryChange}
                 onSelectReception={selectReception}
                 onSaveDraft={() => {
-                  if (!selectedEvent || !canWriteDraft) return;
-                  recordDraft.mutate({
-                    storeId: selectedEvent.store_id,
-                    eventId: selectedEvent.id,
-                    input: {
-                      version: selectedEvent.version,
-                      entries: { ...savedEntries, ...draftEntries },
+                  if (!selectedEvent || !canWriteDraft || isSavingAnyDraft) return;
+                  const submittedEntries = { ...savedEntries, ...draftEntries };
+                  recordDraft.mutate(
+                    {
+                      storeId: selectedEvent.store_id,
+                      eventId: selectedEvent.id,
+                      input: {
+                        version: selectedEvent.version,
+                        entries: submittedEntries,
+                      },
                     },
-                  });
+                    {
+                      onSuccess: (updated) => {
+                        patientTabs?.markTabDraftSaved(
+                          patientRef,
+                          selectedEvent.id,
+                          updated.version,
+                          submittedEntries,
+                        );
+                      },
+                    },
+                  );
                 }}
-                isSavingDraft={recordDraft.isPending}
+                isSavingDraft={isSavingAnyDraft}
                 draftError={recordDraft.errorMessage}
               />
             )}
@@ -520,7 +684,7 @@ export function PatientDetailContainer({ patientRef }: { patientRef: string }) {
             const nextTab = visibleTabs[nextIndex];
             if (!nextTab) return;
             event.preventDefault();
-            setActiveTab(nextTab.value);
+            handleSelectDetailTab(nextTab.value);
             tabElements[nextIndex]?.focus();
           }}
         >
@@ -533,7 +697,7 @@ export function PatientDetailContainer({ patientRef }: { patientRef: string }) {
               aria-controls="patient-detail-center-panel"
               variant={effectiveTab === tab.value ? "filled" : "text"}
               style={styles.tab}
-              onClick={() => setActiveTab(tab.value)}
+              onClick={() => handleSelectDetailTab(tab.value)}
             >
               {tab.label}
             </Button>

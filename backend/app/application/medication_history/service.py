@@ -1637,10 +1637,13 @@ class MedicationHistoryService:
                     "ページ番号は1以上、1ページ件数は1〜50の範囲で指定してください。"
                 )
             order = PatientListSortOrder(data.sort)
+            # 店舗指定時は患者抽出・イベント集計・全フィルタを選択店舗のみに限定する。
+            # store_id 省略時は閲覧可能全店舗を横断する既存契約を維持する。
+            target_stores = (own_store,) if own_store is not None else tuple(stores)
             ranked = nsmallest(
                 _MAX_PATIENT_LIST_RESULTS + 1,
                 _patient_list_items(
-                    uow.medication_history, ctx.tenant_id, tuple(stores), own_store, now, data
+                    uow.medication_history, ctx.tenant_id, target_stores, own_store, now, data
                 ),
                 key=lambda item: _patient_list_sort_key(item, order),
             )

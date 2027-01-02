@@ -15,6 +15,7 @@ export interface TenantConsoleContextValue {
   isLoggingOut: boolean;
   onLogout: () => void;
   onSelectStore: (storeId: string) => void;
+  onRequestStoreSwitch?: (storeId: string, href: string) => boolean;
   handleSessionExpired: () => void;
 }
 

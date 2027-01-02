@@ -11,6 +11,7 @@ import { Alert } from "@/shared/ui/alert/Alert";
 import { Badge } from "@/shared/ui/badge/Badge";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
 import { fetchTenantStoresLanding, STORE_STATUS_LABELS, TENANT_LANDING_STALE_TIME } from "./api";
+import { isPlainPrimaryClick } from "./patientTabs";
 import { tenantHomeStyles as s } from "./TenantHome.styles";
 import { TenantManagementShell } from "./TenantManagementShell";
 import { TenantPageFrame } from "./TenantPageFrame";
@@ -173,7 +174,18 @@ export function TenantManageStoresContainer() {
                   ) : (
                     <Link
                       href={`/tenant/stores/${encodeURIComponent(store.id)}`}
-                      onClick={() => tenantConsole?.onSelectStore(store.id)}
+                      onClick={(event) => {
+                        if (!isPlainPrimaryClick(event)) return;
+                        const href = `/tenant/stores/${encodeURIComponent(store.id)}`;
+                        if (tenantConsole?.onRequestStoreSwitch) {
+                          const proceed = tenantConsole.onRequestStoreSwitch(store.id, href);
+                          if (!proceed) {
+                            event.preventDefault();
+                            return;
+                          }
+                        }
+                        tenantConsole?.onSelectStore(store.id);
+                      }}
                     >
                       業務画面を開く
                     </Link>

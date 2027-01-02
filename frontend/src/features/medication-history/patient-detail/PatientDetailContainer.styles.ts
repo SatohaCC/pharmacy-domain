@@ -4,14 +4,17 @@ import { tokens } from "../../../shared/styles/tokens.stylex";
 export const patientDetailStyles = stylex.create({
   root: {
     display: "grid",
-    gap: 16,
+    gap: 12,
+    width: "100%",
+    minWidth: 0,
     color: tokens.onSurface,
   },
   columns: {
     display: "grid",
-    gap: 16,
-    gridTemplateColumns: "minmax(220px, 280px) minmax(0, 1fr) minmax(260px, 340px)",
+    gap: 12,
+    gridTemplateColumns: "minmax(220px, 260px) minmax(0, 1fr) minmax(260px, 320px)",
     alignItems: "start",
+    minWidth: 0,
   },
   panel: {
     display: "grid",

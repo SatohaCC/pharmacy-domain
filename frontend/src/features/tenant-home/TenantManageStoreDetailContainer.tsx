@@ -15,6 +15,7 @@ import { Spinner } from "@/shared/ui/spinner/Spinner";
 import { Tabs } from "@/shared/ui/tabs/Tabs";
 import { fetchTenantStoreDetail, STORE_STATUS_LABELS } from "./api";
 import { CareSettingsPanel } from "./CareSettingsPanel";
+import { isPlainPrimaryClick } from "./patientTabs";
 import { tenantHomeStyles as s } from "./TenantHome.styles";
 import { type TenantAdminTier, TenantManagementShell } from "./TenantManagementShell";
 import { TenantPageFrame } from "./TenantPageFrame";
@@ -123,7 +124,18 @@ export function TenantManageStoreDetailContainer({ storeId }: { storeId: string 
         <Alert tone="info">この店舗の店舗管理権限はありません。</Alert>
         <Link
           href={`/tenant/stores/${encodeURIComponent(storeId)}`}
-          onClick={() => tenantConsole?.onSelectStore(storeId)}
+          onClick={(event) => {
+            if (!isPlainPrimaryClick(event)) return;
+            const href = `/tenant/stores/${encodeURIComponent(storeId)}`;
+            if (tenantConsole?.onRequestStoreSwitch) {
+              const proceed = tenantConsole.onRequestStoreSwitch(storeId, href);
+              if (!proceed) {
+                event.preventDefault();
+                return;
+              }
+            }
+            tenantConsole?.onSelectStore(storeId);
+          }}
           {...stylex.props(s.navLink)}
         >
           店舗業務画面へ戻る

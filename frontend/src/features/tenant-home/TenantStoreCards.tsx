@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useTenantConsoleContext } from "@/features/auth/TenantConsoleContext";
 import { Badge } from "@/shared/ui/badge/Badge";
 import { type AccessibleStore, STORE_STATUS_LABELS } from "./api";
+import { isPlainPrimaryClick } from "./patientTabs";
 import { tenantHomeStyles as s } from "./TenantHome.styles";
 
 export function TenantStoreCards({ stores }: { stores: readonly AccessibleStore[] }) {
@@ -25,7 +26,18 @@ export function TenantStoreCards({ stores }: { stores: readonly AccessibleStore[
           </div>
           <Link
             href={`/tenant/stores/${store.id}`}
-            onClick={() => tenantConsole?.onSelectStore(store.id)}
+            onClick={(event) => {
+              if (!isPlainPrimaryClick(event)) return;
+              const href = `/tenant/stores/${store.id}`;
+              if (tenantConsole?.onRequestStoreSwitch) {
+                const proceed = tenantConsole.onRequestStoreSwitch(store.id, href);
+                if (!proceed) {
+                  event.preventDefault();
+                  return;
+                }
+              }
+              tenantConsole?.onSelectStore(store.id);
+            }}
             {...stylex.props(s.primaryLink)}
           >
             店舗画面を開く
