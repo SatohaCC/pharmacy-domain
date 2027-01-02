@@ -1412,17 +1412,25 @@ class SqlAlchemyMedicationHistoryRepository:
         patient_id: CarePatientId,
         at: AwareDatetime,
     ) -> None:
-        self._connection.execute(
-            insert(care_patient_external_ids_table).values(
-                tenant_id=tenant_id.value,
-                store_id=store_id.value,
-                kind=kind,
-                ref_a=ref_a,
-                ref_b=ref_b,
-                patient_id=patient_id.value,
-                created_at=at.value.isoformat(),
+        try:
+            self._connection.execute(
+                insert(care_patient_external_ids_table).values(
+                    tenant_id=tenant_id.value,
+                    store_id=store_id.value,
+                    kind=kind,
+                    ref_a=ref_a,
+                    ref_b=ref_b,
+                    patient_id=patient_id.value,
+                    created_at=at.value.isoformat(),
+                )
             )
-        )
+        except IntegrityError as exc:
+            message = (
+                "同じ保険証情報が別の患者に紐付いています。"
+                if kind == "insurance"
+                else "同じレセコン患者番号が別の患者に紐付いています。"
+            )
+            raise ApplicationConflictError(message) from exc
 
     def add_event(self, event: CareEvent, *, source_receipt_id: str | None = None) -> None:
         self._connection.execute(

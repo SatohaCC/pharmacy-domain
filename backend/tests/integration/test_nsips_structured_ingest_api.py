@@ -672,3 +672,46 @@ def test_local_patient_number_conflict_records_failed_and_backfills_when_missing
         else row["failure_details"]
     )
     assert details["kind"] == "conflict"
+
+
+def test_link_external_id_translates_integrity_error_to_conflict(
+    care: CareScenario, store_access_db: Path
+) -> None:
+    """#1077 並行対策: link_external_id の一意制約違反が ApplicationConflictError へ変換される。"""
+    from datetime import UTC, datetime
+
+    from app.application.foundation.errors import ApplicationConflictError
+    from app.domain.auth.identifiers import TenantId
+    from app.domain.foundation.primitives import AwareDatetime
+    from app.domain.medication_history.identifiers import CarePatientId
+    from app.domain.store.identifiers import StoreId
+    from app.infrastructure.persistence.medication_history_repository import (
+        SqlAlchemyMedicationHistoryRepository,
+    )
+
+    body = _structured_body("A_link-conflict-001.json", symbol="7777", number="888999")
+    created = care.writer.post(f"{_API}/stores/{care.store_a}/nsips-import", json=body)
+    assert created.status_code == 201 and created.json()["status"] == "applied"
+    patient_id = created.json()["patient_id"]
+
+    engine = create_app_engine(str(store_access_db))
+    try:
+        with engine.connect() as conn:
+            tenant_id = conn.execute(
+                sa.select(nsips_import_files_table.c.tenant_id).where(
+                    nsips_import_files_table.c.file_id == "link-conflict-001"
+                )
+            ).scalar_one()
+            repo = SqlAlchemyMedicationHistoryRepository(conn)
+            with pytest.raises(ApplicationConflictError, match="保険証"):
+                repo.link_external_id(
+                    TenantId(str(tenant_id)),
+                    StoreId(care.store_b),
+                    "insurance",
+                    "7777",
+                    "888999",
+                    CarePatientId(patient_id),
+                    AwareDatetime(datetime.now(UTC)),
+                )
+    finally:
+        engine.dispose()

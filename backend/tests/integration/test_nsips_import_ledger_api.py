@@ -720,3 +720,41 @@ def test_concurrent_reprocess_allows_only_one_success_and_rejects_other_409(
 
     statuses = sorted(r.status_code for r in results)
     assert statuses == [200, 409], [(r.status_code, r.text) for r in results]
+
+
+def test_newly_arriving_a_does_not_overwrite_prior_applied_bulk_create(
+    care: CareScenario, store_access_db: Path
+) -> None:
+    """#1078 AC-04: B_ 先着適用後に通常 POST で到着した A_ は B_ の内容を上書きしない。"""
+    url = f"{_API}/stores/{care.store_a}/nsips-import"
+
+    bulk_c = care.writer.post(
+        url, json=_structured_body("B_arrive-ba-001.json", drug_name="先着B薬")
+    )
+    assert bulk_c.status_code == 201 and bulk_c.json()["status"] == "applied"
+    event_id = bulk_c.json()["reception_id"]
+
+    # B_ より新しい received_at で通常到着する A_（薬剤名が異なる）
+    arrived_a = care.writer.post(
+        url, json=_structured_body("A_arrive-ba-001.json", drug_name="後着A薬")
+    )
+    assert arrived_a.status_code == 201, arrived_a.text
+    assert arrived_a.json()["status"] == "applied"
+    assert arrived_a.json()["reception_id"] == event_id
+
+    engine = create_app_engine(str(store_access_db))
+    try:
+        with engine.connect() as conn:
+            row = (
+                conn.execute(sa.select(care_events_table).where(care_events_table.c.id == event_id))
+                .mappings()
+                .one()
+            )
+    finally:
+        engine.dispose()
+    meds = (
+        json.loads(row["dispensed_medications"])
+        if isinstance(row["dispensed_medications"], str)
+        else row["dispensed_medications"]
+    )
+    assert meds[0]["brand_name"] == "先着B薬"

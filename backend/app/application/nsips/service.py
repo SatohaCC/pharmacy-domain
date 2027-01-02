@@ -89,6 +89,7 @@ def _nsips_target_not_found(import_file_id: str) -> ApplicationNotFoundError:
 _NSIPS_SAFE_CONFLICT_MESSAGES = frozenset(
     {
         "同じ受付番号で異なる受付データが登録済みです。",
+        "同じ保険証情報が別の患者に紐付いています。",
         "同じレセコン患者番号が別の患者に紐付いています。",
         "患者頭書きが見つかりません。",
     }
@@ -518,6 +519,15 @@ class NsipsImportService:
             return updated, (updated.event_id,), ((file_id, updated.event_id.value),)
         existing = gateway.find_reception_by_file_id(ctx.tenant_id, store, file_id)
         if existing is not None:
+            # B_ 先着適用後の新規 A_ は received_at が新しくても上書きしない（#1078 AC-04）。
+            if not ledger.is_bulk and self._has_applied_bulk_ledger(
+                uow.nsips_import_files, ctx.tenant_id, store, ledger.file_id
+            ):
+                return (
+                    existing,
+                    (existing.event_id,),
+                    ((file_id, existing.event_id.value),),
+                )
             newer_event_id = uow.nsips_import_files.find_newer_applied_target(
                 ctx.tenant_id,
                 store,
@@ -813,6 +823,22 @@ class NsipsImportService:
                 )
             )
         return results
+
+    @staticmethod
+    def _has_applied_bulk_ledger(
+        repo: NsipsImportFileRepository,
+        tenant_id: TenantId,
+        store: StoreId,
+        file_id: NsipsFileId,
+    ) -> bool:
+        """同一 file_id に対して適用済みの B_（is_bulk=True）台帳が存在するか判定する。"""
+        for bulk_op in (NsipsOperation.CREATE, NsipsOperation.UPDATE):
+            found = repo.get_nsips_import_file_by_key(
+                tenant_id, store, file_id, bulk_op, is_bulk=True
+            )
+            if found is not None and found.status is NsipsImportStatus.APPLIED:
+                return True
+        return False
 
     @staticmethod
     def _legacy_file_id_from_name(parsed_name: ParsedNsipsFileName) -> NsipsFileId | None:
