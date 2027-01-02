@@ -28,7 +28,7 @@
 
 [移行計画](okf-migration-plan.md) は、02〜08 の移行単位・順序と並行開発時の進め方です。詳細は [#594](https://github.com/SatohaCC/pharmacy-domain/issues/594) を参照してください。
 
-[進捗文書](okf-migration-progress.md) は、`.agents/project/config/okf-migration-targets.json` の登録一覧から `pnpm gen:okf-migration-progress` で生成する、02〜08 の移行完了条件と領域別の進捗です。`pnpm check:okf-migration-progress` は出力を変更せずに鮮度を検査し、CI の `pnpm check:docs` でも実行します。詳細は [#595](https://github.com/SatohaCC/pharmacy-domain/issues/595) を参照してください。
+[進捗文書](okf-migration-progress.md) は、`scripts/config/okf-migration-targets.json` の登録一覧から `pnpm gen:okf-migration-progress` で生成する、02〜08 の移行完了条件と領域別の進捗です。`pnpm check:okf-migration-progress` は出力を変更せずに鮮度を検査し、CI の `pnpm check:docs` でも実行します。詳細は [#595](https://github.com/SatohaCC/pharmacy-domain/issues/595) を参照してください。
 
 [根拠資料の一覧](reference/manifest.yaml) は、発行元・文書名・版・取得日・SHA-256・入手先URLを管理する正本です（直接編集して登録・更新します）。本文から引用するときは `[表示](reference:<登録名>)` と書き、版の表示が必要な場合は `[表示](reference:<登録名> "版など")` のように末尾へタイトルを付けることができます。`pnpm check:reference-manifest` が必須項目・形式・ハッシュ一致（ローカルにPDFがある場合）・未登録PDF・Git管理下PDF・未登録の引用名を検査します。PDF本体はリポジトリに入れず、各環境で必要に応じてダウンロードします（ダウンロード済みであることを前提・必須条件にはしません）。SHA-256 は各環境でダウンロードしたPDFが登録時点の資料と同一かを確認するために記録し、原典の改版を確認した場合は `manifest.yaml` の版・取得日・SHA-256 を直接更新します。詳細は [#601](https://github.com/SatohaCC/pharmacy-domain/issues/601) と [#654](https://github.com/SatohaCC/pharmacy-domain/issues/654) を参照してください。
 
@@ -56,7 +56,7 @@
 
 - フロントマターを持つ移行対象文書（`type`・`title`・`description`・`status`）が正本です。バンドル、組織・基盤、ユースケースの索引（領域別の子索引を含む）は `pnpm gen:docs-index` で生成します。索引は直接編集しません。
 - README 群は案内であり、正本ではありません。
-- 移行対象文書の一覧は `.agents/project/config/okf.config.json` の `targetDocs` を正とします。
+- 移行対象文書の一覧は `scripts/config/okf.config.json` の `targetDocs` を正とします。
 
 ## 機械規則（検査・生成）
 
@@ -64,7 +64,7 @@
 - `sources[].resource`: 先頭 `/` はバンドルルート `docs/pharmacy/` 起点、相対参照は対象ファイルのディレクトリ起点です。いずれもバンドル外（symlink 経由を含む）を指す参照は拒否します。完全な URL は外部資料としてそのまま受け入れます。URL を持たない外部資料名（例: 外部カタログの名称）は、スラッシュも拡張子も含まない名前として識別し、受け入れます。パスらしく見える参照（スラッシュ・拡張子を含む不在参照）はエラーです。
 - `sources` の内部参照は根拠の依存方向（Glossary → DomainModel → UseCase）および領域間の依存方向（`allowedContextDependencies`: まず `01-organization` を最上流とし、他領域 `02〜08` への `sources` 参照を禁止）に従います。共通用語集は内部参照を持たず、各領域（01〜08）の用語集は共通用語集のみ、DomainContract は Glossary のみ、DomainModel は Glossary・DomainContract・別の DomainModel、UseCase は DomainModel・DomainContract を参照できます（`pnpm check:docs` で検査します）。参照の循環と自己参照は表記の違いによらず検出します。安定版 UseCase は DomainModel への参照を1件以上持ち、draft は根拠未確定でも作成できますが、記載した内部参照には同じ方向検査を適用します。
 - `01-organization` 配下の登録文書は、本文中の内部 Markdown リンクの実在（リンク切れ）と、UseCase 本文から DomainModel / DomainContract への参照が `sources` にも記載されていることを `pnpm check:docs` で検査します。外部資料と DomainModel 等の本文案内リンクは方向検査の対象外です。
-- `01-organization` 配下の移行対象外文書（`organization.md`・`cross-cutting-issues.md`・`doc-impl-gap-review.md`）は `.agents/project/config/okf.config.json` の `excludedDocs` で明示管理し、それ以外の未登録 `.md` 追加はフロントマターの有無にかかわらず検出します。`Workflow` と 02〜08 の個別仕様の移行は後続フェーズに委ね、新領域に着手するタイミングで順次 `targetDocs` と `allowedContextDependencies` へ編入します。
+- `01-organization` 配下の移行対象外文書（`organization.md`・`cross-cutting-issues.md`・`doc-impl-gap-review.md`）は `scripts/config/okf.config.json` の `excludedDocs` で明示管理し、それ以外の未登録 `.md` 追加はフロントマターの有無にかかわらず検出します。`Workflow` と 02〜08 の個別仕様の移行は後続フェーズに委ね、新領域に着手するタイミングで順次 `targetDocs` と `allowedContextDependencies` へ編入します。
 - 日時（`generated.at`・`verified[].at`・`stale_after`）は時差付き RFC 3339 でなければなりません（日付のみ・時差なしは拒否します）。
 - 検査: `pnpm check:docs-okf`（メタデータと参照）、`pnpm check:docs-index`（索引の鮮度のみ。差分があれば非ゼロ終了し、書き換えません）、`pnpm check:docs-glossary`（用語集とドメイン型）、これらをまとめる `pnpm check:docs`。生成: `pnpm gen:docs-index`。
 

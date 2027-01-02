@@ -22,7 +22,7 @@ function fixture(t: TestContext) {
   }
   write(doc, "---\ntype: UseCase\n---\n# 業務仕様\n");
   write(
-    ".agents/project/config/okf.config.json",
+    "scripts/config/okf.config.json",
     JSON.stringify({
       bundleDir: "docs/pharmacy",
       rootIndexPath: "docs/pharmacy/index.md",

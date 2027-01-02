@@ -187,8 +187,8 @@ function makeFixture(t: { after: (fn: () => void) => void }): string {
   );
   writeFixtureFile(
     root,
-    ".agents/project/config/okf.config.json",
-    readFileSync(path.join(REPO_ROOT, ".agents/project/config/okf.config.json"), "utf8"),
+    "scripts/config/okf.config.json",
+    readFileSync(path.join(REPO_ROOT, "scripts/config/okf.config.json"), "utf8"),
   );
   for (const name of ["coverage", "patient"]) {
     writeFixtureFile(

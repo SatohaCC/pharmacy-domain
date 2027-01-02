@@ -177,7 +177,7 @@ test("TC-02 (AC-01): 文書・エージェント手順のみの PR では重い�
   assert.equal(docsOnly.fallbackReason, null);
 
   for (const configPath of [
-    ".agents/project/config/okf.config.json",
+    "scripts/config/okf.config.json",
     "scripts/config/boundaries.config.json",
   ]) {
     const config = selectCiJobs({

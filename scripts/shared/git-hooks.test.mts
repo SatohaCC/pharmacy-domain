@@ -532,7 +532,7 @@ function writeSandboxFile(root: string, rel: string, content: string): void {
 function createDocsPreCommitSandbox() {
   const sourceRoot = path.resolve(import.meta.dirname, "../..");
   const root = mkdtempSync(path.join(os.tmpdir(), "git-hook-docs-935-"));
-  const configPath = ".agents/project/config/okf.config.json";
+  const configPath = "scripts/config/okf.config.json";
   const venvLink = path.join(root, "backend", ".venv");
   const biomeLink = path.join(root, "frontend", "node_modules", "@biomejs", "biome");
   const yamlLink = path.join(root, "node_modules", "yaml");
@@ -628,7 +628,7 @@ function createDocsPreCommitSandbox() {
           private: true,
           scripts: {
             "check:docs":
-              "node scripts/docs/check-docs.mts --config .agents/project/config/okf.config.json",
+              "node scripts/docs/check-docs.mts --config scripts/config/okf.config.json",
           },
         },
         null,
@@ -744,7 +744,7 @@ function createDocsPreCommitSandbox() {
     );
     writeSandboxFile(
       root,
-      ".agents/project/config/okf-migration-targets.json",
+      "scripts/config/okf-migration-targets.json",
       JSON.stringify({ areas: [] }),
     );
 
@@ -779,7 +779,7 @@ function createDocsPreCommitSandbox() {
       e2eExcludedSpecs: [],
       usecaseCatalogPath: "docs/usecase-catalog.md",
       usecaseCatalogIntro: "テスト用のユースケース一覧。",
-      migrationTargetsPath: ".agents/project/config/okf-migration-targets.json",
+      migrationTargetsPath: "scripts/config/okf-migration-targets.json",
       migrationProgressPath: "docs/okf-migration-progress.md",
     };
 
@@ -1328,7 +1328,7 @@ test("AC-03: OKF設定のステージ削除と型変更を作業ツリーの正�
     );
     assert.match(
       deleteBlocked.output,
-      /\.agents\/project\/config\/okf\.config\.json/,
+      /scripts\/config\/okf\.config\.json/,
       `OKF 設定パスを含む診断が出力されない: ${deleteBlocked.output}`,
     );
     assert.equal(
@@ -1353,7 +1353,7 @@ test("AC-03: OKF設定のステージ削除と型変更を作業ツリーの正�
     sandbox.git("update-index", "--add", "--cacheinfo", `120000,${blob},${sandbox.configPath}`);
     assert.match(
       sandbox.git("diff", "--cached", "--name-status"),
-      /T\s+\.agents\/project\/config\/okf\.config\.json/,
+      /T\s+scripts\/config\/okf\.config\.json/,
       "前提: 設定の型変更だけがステージされていること",
     );
     const symlinkBlocked = sandbox.commit("chore: OKF設定をシンボリックリンクに置き換える");
@@ -1367,7 +1367,7 @@ test("AC-03: OKF設定のステージ削除と型変更を作業ツリーの正�
       /(?:シンボリックリンクは許可されていません|OKF 設定(?:ファイルが(?:見つかりません|通常ファイルではありません)| JSON の解析に失敗しました))(?:: | \()/,
       `型変更の診断が出力されない: ${symlinkBlocked.output}`,
     );
-    assert.match(symlinkBlocked.output, /\.agents\/project\/config\/okf\.config\.json/);
+    assert.match(symlinkBlocked.output, /scripts\/config\/okf\.config\.json/);
     assert.equal(
       readFileSync(path.join(sandbox.root, sandbox.configPath), "utf8"),
       validConfig,

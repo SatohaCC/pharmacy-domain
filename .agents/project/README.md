@@ -8,8 +8,8 @@ CI 実行対象の検査器は #962 で `scripts/` 配下へ移設され、SKILL
 
 | ファイル | 使う束・検査 |
 | --- | --- |
-| [config/okf.config.json](config/okf.config.json) | spec-glossary-domain-sync（OKF 検査・索引・カタログ生成） |
-| [config/okf-migration-targets.json](config/okf-migration-targets.json) | spec-glossary-domain-sync（移行進捗） |
+| [scripts/config/okf.config.json](../../scripts/config/okf.config.json) | spec-glossary-domain-sync（OKF 検査・索引・カタログ生成） |
+| [scripts/config/okf-migration-targets.json](../../scripts/config/okf-migration-targets.json) | spec-glossary-domain-sync（移行進捗） |
 | [boundaries.config.json](../../scripts/config/boundaries.config.json) | フロント境界（`check:frontend-boundaries`） |
 | [scripts/config/assertions.config.json](../../scripts/config/assertions.config.json) | テスト保証（弱いアサーション検査） |
 | [scripts/config/dependencies.config.json](../../scripts/config/dependencies.config.json) | harness（依存検査） |

@@ -18,7 +18,7 @@ function writeText(root: string, rel: string, content: string): void {
 
 function withMinimalDocsRepo(run: (root: string, configPath: string) => void): void {
   const root = mkdtempSync(path.join(os.tmpdir(), "check-docs-test-"));
-  const configPath = ".agents/project/config/okf.config.json";
+  const configPath = "scripts/config/okf.config.json";
   try {
     execFileSync("git", ["-C", root, "init", "--quiet"]);
     writeText(
@@ -92,7 +92,7 @@ function withMinimalDocsRepo(run: (root: string, configPath: string) => void): v
         "",
       ].join("\n"),
     );
-    writeText(root, ".agents/project/config/sample-targets.json", JSON.stringify({ areas: [] }));
+    writeText(root, "scripts/config/sample-targets.json", JSON.stringify({ areas: [] }));
     writeText(
       root,
       configPath,
@@ -122,7 +122,7 @@ function withMinimalDocsRepo(run: (root: string, configPath: string) => void): v
         e2eExcludedSpecs: [],
         usecaseCatalogPath: "docs/sample-catalog.md",
         usecaseCatalogIntro: "入力源はサンプル E2E です。",
-        migrationTargetsPath: ".agents/project/config/sample-targets.json",
+        migrationTargetsPath: "scripts/config/sample-targets.json",
         migrationProgressPath: "docs/sample-progress.md",
       }),
     );

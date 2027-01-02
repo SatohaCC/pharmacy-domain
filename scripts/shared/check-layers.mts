@@ -126,8 +126,8 @@ const testFrontendStep = (): LayerStep => ({
 
 /** docs 検査の対象になる OKF 設定ファイル（設定だけの変更でも文書整合に影響する）。 */
 const DOCS_CONFIG_FILES = new Set([
-  ".agents/project/config/okf.config.json",
-  ".agents/project/config/okf-migration-targets.json",
+  "scripts/config/okf.config.json",
+  "scripts/config/okf-migration-targets.json",
 ]);
 
 /** docs 配下か docs 検査に影響する OKF 設定ファイルか。 */
