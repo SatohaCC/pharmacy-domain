@@ -28,7 +28,6 @@ from app.application.medication_history.ports import PRESCRIPTION_MATRIX_OFFSET_
 from app.application.nsips.reception import NsipsCsvValidationError
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.foundation.primitives import AwareDatetime
-from app.domain.foundation.value_objects import JAPAN_TIME
 from app.domain.medication_history.entities import (
     CareEvent,
     CareEventLink,
@@ -1357,16 +1356,17 @@ class SqlAlchemyMedicationHistoryRepository:
         self, tenant_id: TenantId, store_id: StoreId, kind: str, ref_a: str, ref_b: str
     ) -> CarePatientId | None:
         table = care_patient_external_ids_table
+        conditions = [
+            table.c.tenant_id == tenant_id.value,
+            table.c.kind == kind,
+            table.c.ref_a == ref_a,
+            table.c.ref_b == ref_b,
+        ]
+        # 保険証は法人スコープ、レセコン患者番号は店舗スコープで突合する（#1077）。
+        if kind != "insurance":
+            conditions.append(table.c.store_id == store_id.value)
         row = (
-            self._connection.execute(
-                select(table.c.patient_id).where(
-                    table.c.tenant_id == tenant_id.value,
-                    table.c.store_id == store_id.value,
-                    table.c.kind == kind,
-                    table.c.ref_a == ref_a,
-                    table.c.ref_b == ref_b,
-                )
-            )
+            self._connection.execute(select(table.c.patient_id).where(*conditions))
             .mappings()
             .one_or_none()
         )
@@ -1412,17 +1412,25 @@ class SqlAlchemyMedicationHistoryRepository:
         patient_id: CarePatientId,
         at: AwareDatetime,
     ) -> None:
-        self._connection.execute(
-            insert(care_patient_external_ids_table).values(
-                tenant_id=tenant_id.value,
-                store_id=store_id.value,
-                kind=kind,
-                ref_a=ref_a,
-                ref_b=ref_b,
-                patient_id=patient_id.value,
-                created_at=at.value.isoformat(),
+        try:
+            self._connection.execute(
+                insert(care_patient_external_ids_table).values(
+                    tenant_id=tenant_id.value,
+                    store_id=store_id.value,
+                    kind=kind,
+                    ref_a=ref_a,
+                    ref_b=ref_b,
+                    patient_id=patient_id.value,
+                    created_at=at.value.isoformat(),
+                )
             )
-        )
+        except IntegrityError as exc:
+            message = (
+                "同じ保険証情報が別の患者に紐付いています。"
+                if kind == "insurance"
+                else "同じレセコン患者番号が別の患者に紐付いています。"
+            )
+            raise ApplicationConflictError(message) from exc
 
     def add_event(self, event: CareEvent, *, source_receipt_id: str | None = None) -> None:
         self._connection.execute(
@@ -2406,6 +2414,8 @@ class SqlAlchemyMedicationHistoryRepository:
                 table.c.tenant_id == record.tenant_id.value,
                 table.c.store_id == record.store_id.value,
                 table.c.id == record.id.value,
+                # 適用済み台帳への上書き・並列再処理の二重適用を条件付き UPDATE で防ぐ（#1079）。
+                table.c.status != NsipsImportStatus.APPLIED.value,
             )
             .values(
                 status=record.status.value,
@@ -2570,11 +2580,7 @@ class SqlAlchemyMedicationHistoryRepository:
                     continue
                 if str(event_row.patient_id) != patient_id.value:
                     continue
-                event_date = (
-                    datetime.fromisoformat(str(event_row.occurred_at)).astimezone(JAPAN_TIME).date()
-                )
-                if event_date != reception_date:
-                    continue
+                # 調剤日訂正の後発適用済み台帳を逃さないため日付不一致でスキップしない（#1078）。
                 if not is_legacy:
                     return CareEventId(event_id)
                 # 旧台帳は位置対応ではなく、対象イベント側の受付紐付けで照合する。

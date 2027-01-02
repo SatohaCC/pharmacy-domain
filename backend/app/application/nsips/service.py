@@ -89,6 +89,7 @@ def _nsips_target_not_found(import_file_id: str) -> ApplicationNotFoundError:
 _NSIPS_SAFE_CONFLICT_MESSAGES = frozenset(
     {
         "同じ受付番号で異なる受付データが登録済みです。",
+        "同じ保険証情報が別の患者に紐付いています。",
         "同じレセコン患者番号が別の患者に紐付いています。",
         "患者頭書きが見つかりません。",
     }
@@ -270,24 +271,30 @@ class NsipsImportService:
                     code="NSIPS_ALREADY_APPLIED_CONFLICT",
                     details={"import_file_id": existing_ledger.id.value},
                 )
-            if existing_ledger is None:
-                ledger = self._new_import_ledger(
-                    uow,
-                    ctx,
-                    now,
-                    store,
-                    parsed_name,
-                    raw_payload,
-                    operation=effective_operation,
-                    payload_format="json",
+            if existing_ledger is not None and existing_ledger.status is NsipsImportStatus.FAILED:
+                # 失敗済み台帳への再送は原本不変で再処理しない（CSV 側方針に統一、#1078 / #1079）。
+                nsips_import_file_id_context.set(existing_ledger.id.value)
+                reason = (
+                    existing_ledger.failure_reason.value
+                    if existing_ledger.failure_reason is not None
+                    else "受付データの検証に失敗しました。"
                 )
-            else:
-                # 失敗済み台帳への再送は今回の本文で再処理し、同じ台帳へ上書きする。
-                ledger = replace(
-                    existing_ledger,
-                    file_name=NsipsFileName(parsed_name.file_name),
-                    raw_payload=raw_payload,
+                return NsipsIngestResponse(
+                    file_id=parsed_name.file_id,
+                    operation=op_literal,
+                    status="failed",
+                    error_text=reason,
                 )
+            ledger = self._new_import_ledger(
+                uow,
+                ctx,
+                now,
+                store,
+                parsed_name,
+                raw_payload,
+                operation=effective_operation,
+                payload_format="json",
+            )
             return self._execute_json_ledger(
                 uow,
                 ctx,
@@ -444,6 +451,23 @@ class NsipsImportService:
             summary = gateway.find_reception_by_file_id(ctx.tenant_id, store, file_id)
             if summary is None:
                 raise _NsipsTargetNotFoundError
+            newer_event_id = uow.nsips_import_files.find_newer_applied_target(
+                ctx.tenant_id,
+                store,
+                file_id,
+                as_of,
+                summary.patient_id,
+                received_at=ledger.received_at,
+                ledger_id=ledger.id,
+            )
+            if newer_event_id is not None:
+                newer_summary = gateway.get_event_summary(ctx.tenant_id, store, newer_event_id)
+                if newer_summary is not None:
+                    return (
+                        newer_summary,
+                        (newer_summary.event_id,),
+                        ((file_id, newer_summary.event_id.value),),
+                    )
             unlinked = gateway.unlink_json_registration_targets(
                 tenant_id=ctx.tenant_id,
                 store_id=store,
@@ -493,6 +517,34 @@ class NsipsImportService:
                 payload=parsed,
             )
             return updated, (updated.event_id,), ((file_id, updated.event_id.value),)
+        existing = gateway.find_reception_by_file_id(ctx.tenant_id, store, file_id)
+        if existing is not None:
+            # B_ 先着適用後の新規 A_ は received_at が新しくても上書きしない（#1078 AC-04）。
+            if not ledger.is_bulk and self._has_applied_bulk_ledger(
+                uow.nsips_import_files, ctx.tenant_id, store, ledger.file_id
+            ):
+                return (
+                    existing,
+                    (existing.event_id,),
+                    ((file_id, existing.event_id.value),),
+                )
+            newer_event_id = uow.nsips_import_files.find_newer_applied_target(
+                ctx.tenant_id,
+                store,
+                file_id,
+                parsed.prescription.dispensing_date,
+                existing.patient_id,
+                received_at=ledger.received_at,
+                ledger_id=ledger.id,
+            )
+            if newer_event_id is not None:
+                newer_summary = gateway.get_event_summary(ctx.tenant_id, store, newer_event_id)
+                if newer_summary is not None:
+                    return (
+                        newer_summary,
+                        (newer_summary.event_id,),
+                        ((file_id, newer_summary.event_id.value),),
+                    )
         created = gateway.register_json_reception(
             tenant_id=ctx.tenant_id,
             store_id=store,
@@ -771,6 +823,22 @@ class NsipsImportService:
                 )
             )
         return results
+
+    @staticmethod
+    def _has_applied_bulk_ledger(
+        repo: NsipsImportFileRepository,
+        tenant_id: TenantId,
+        store: StoreId,
+        file_id: NsipsFileId,
+    ) -> bool:
+        """同一 file_id に対して適用済みの B_（is_bulk=True）台帳が存在するか判定する。"""
+        for bulk_op in (NsipsOperation.CREATE, NsipsOperation.UPDATE):
+            found = repo.get_nsips_import_file_by_key(
+                tenant_id, store, file_id, bulk_op, is_bulk=True
+            )
+            if found is not None and found.status is NsipsImportStatus.APPLIED:
+                return True
+        return False
 
     @staticmethod
     def _legacy_file_id_from_name(parsed_name: ParsedNsipsFileName) -> NsipsFileId | None:

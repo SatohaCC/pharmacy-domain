@@ -559,3 +559,159 @@ def test_structured_ingest_and_reprocess_capture_domain_error_into_failed_ledger
         assert row_after_validation["failure_reason"] == "受付データの形式が正しくありません。"
     finally:
         engine.dispose()
+
+
+def test_insurance_matching_is_tenant_scoped_across_stores_and_isolated_across_tenants(
+    care: CareScenario,
+) -> None:
+    """#1077 AC-01/AC-02: 同一法人A/B店舗は同一患者へ突合し、別法人とは分離する。"""
+    body_a = _structured_body(
+        "A_tenant-scope-001.json",
+        symbol="9999",
+        number="111222",
+    )
+    patient_a = body_a["patient"]
+    assert isinstance(patient_a, dict)
+    patient_a["local_patient_number"] = "LOC-A1"
+
+    first = care.writer.post(f"{_API}/stores/{care.store_a}/nsips-import", json=body_a)
+    assert first.status_code == 201, first.text
+    assert first.json()["status"] == "applied"
+    patient_id_a = first.json()["patient_id"]
+    assert patient_id_a
+
+    # 同一法人の別店舗で同一保険証・別レセコン番号 → 同一患者IDに突合される
+    body_b = _structured_body(
+        "A_tenant-scope-002.json",
+        symbol="9999",
+        number="111222",
+    )
+    patient_b = body_b["patient"]
+    assert isinstance(patient_b, dict)
+    patient_b["local_patient_number"] = "LOC-B1"
+
+    second = care.writer.post(f"{_API}/stores/{care.store_b}/nsips-import", json=body_b)
+    assert second.status_code == 201, second.text
+    assert second.json()["status"] == "applied"
+    assert second.json()["patient_id"] == patient_id_a
+
+    # 別法人の店舗で同一保険証 → 別法人の新規患者として分離される
+    foreign_writer_id, _ = _staff(care.tenant_b, "foreign-writer")
+    assert (
+        _grant(
+            care.tenant_b, foreign_writer_id, "medication_history_write", care.foreign_store
+        ).status_code
+        == 200
+    )
+    foreign_writer = TestClient(care.app, headers={"Origin": "http://testserver"})
+    _login(foreign_writer, "corp-b", "foreign-writer")
+    other_body = _structured_body(
+        "A_tenant-scope-003.json",
+        symbol="9999",
+        number="111222",
+    )
+    other = foreign_writer.post(f"{_API}/stores/{care.foreign_store}/nsips-import", json=other_body)
+    assert other.status_code == 201, other.text
+    assert other.json()["status"] == "applied"
+    assert other.json()["patient_id"] != patient_id_a
+
+
+def test_local_patient_number_conflict_records_failed_and_backfills_when_missing(
+    care: CareScenario, store_access_db: Path
+) -> None:
+    """#1077 AC-03/AC-04: local_patient_number 衝突は failed/conflict、未紐付けは後追い紐付け。"""
+    url = f"{_API}/stores/{care.store_a}/nsips-import"
+
+    # 1. まず local_patient_number なしで患者1を登録
+    no_local = _structured_body("A_local-num-001.json", symbol="5001", number="000001")
+    patient_1 = no_local["patient"]
+    assert isinstance(patient_1, dict)
+    del patient_1["local_patient_number"]
+    res1 = care.writer.post(url, json=no_local)
+    assert res1.status_code == 201, res1.text
+    assert res1.json()["status"] == "applied"
+    patient_id_1 = res1.json()["patient_id"]
+
+    # 2. 同じ保険証で local_patient_number="SHARED-LOC" を受信 → 患者1へ後追い紐付けされる
+    with_local = _structured_body("A_local-num-002.json", symbol="5001", number="000001")
+    patient_1_local = with_local["patient"]
+    assert isinstance(patient_1_local, dict)
+    patient_1_local["local_patient_number"] = "SHARED-LOC"
+    res2 = care.writer.post(url, json=with_local)
+    assert res2.status_code == 201, res2.text
+    assert res2.json()["status"] == "applied"
+    assert res2.json()["patient_id"] == patient_id_1
+
+    # 3. 別の保険証（新規患者）で同じ "SHARED-LOC" を受信 → HTTP 500 にならず failed/conflict
+    conflict_body = _structured_body("A_local-num-003.json", symbol="5002", number="000002")
+    patient_2 = conflict_body["patient"]
+    assert isinstance(patient_2, dict)
+    patient_2["local_patient_number"] = "SHARED-LOC"
+    res3 = care.writer.post(url, json=conflict_body)
+    assert res3.status_code == 201, res3.text
+    assert res3.json()["status"] == "failed"
+    conflict_ledger_id = res3.headers["X-Nsips-Import-File-Id"]
+
+    engine = create_app_engine(str(store_access_db))
+    try:
+        with engine.connect() as conn:
+            row = (
+                conn.execute(
+                    sa.select(nsips_import_files_table).where(
+                        nsips_import_files_table.c.id == conflict_ledger_id
+                    )
+                )
+                .mappings()
+                .one()
+            )
+    finally:
+        engine.dispose()
+    details = (
+        json.loads(row["failure_details"])
+        if isinstance(row["failure_details"], str)
+        else row["failure_details"]
+    )
+    assert details["kind"] == "conflict"
+
+
+def test_link_external_id_translates_integrity_error_to_conflict(
+    care: CareScenario, store_access_db: Path
+) -> None:
+    """#1077 並行対策: link_external_id の一意制約違反が ApplicationConflictError へ変換される。"""
+    from datetime import UTC, datetime
+
+    from app.application.foundation.errors import ApplicationConflictError
+    from app.domain.auth.identifiers import TenantId
+    from app.domain.foundation.primitives import AwareDatetime
+    from app.domain.medication_history.identifiers import CarePatientId
+    from app.domain.store.identifiers import StoreId
+    from app.infrastructure.persistence.medication_history_repository import (
+        SqlAlchemyMedicationHistoryRepository,
+    )
+
+    body = _structured_body("A_link-conflict-001.json", symbol="7777", number="888999")
+    created = care.writer.post(f"{_API}/stores/{care.store_a}/nsips-import", json=body)
+    assert created.status_code == 201 and created.json()["status"] == "applied"
+    patient_id = created.json()["patient_id"]
+
+    engine = create_app_engine(str(store_access_db))
+    try:
+        with engine.connect() as conn:
+            tenant_id = conn.execute(
+                sa.select(nsips_import_files_table.c.tenant_id).where(
+                    nsips_import_files_table.c.file_id == "link-conflict-001"
+                )
+            ).scalar_one()
+            repo = SqlAlchemyMedicationHistoryRepository(conn)
+            with pytest.raises(ApplicationConflictError, match="保険証"):
+                repo.link_external_id(
+                    TenantId(str(tenant_id)),
+                    StoreId(care.store_b),
+                    "insurance",
+                    "7777",
+                    "888999",
+                    CarePatientId(patient_id),
+                    AwareDatetime(datetime.now(UTC)),
+                )
+    finally:
+        engine.dispose()

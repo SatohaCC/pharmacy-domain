@@ -224,6 +224,24 @@ class SqlAlchemyNsipsCareReceptionGateway:
             patient.insurance_number,
         )
         if found is not None:
+            if patient.local_patient_number:
+                mapped = repo.find_patient_by_external_id(
+                    tenant_id, store_id, "rececon", patient.local_patient_number, ""
+                )
+                if mapped is not None and mapped != found:
+                    raise ApplicationConflictError(
+                        "同じレセコン患者番号が別の患者に紐付いています。"
+                    )
+                if mapped is None:
+                    repo.link_external_id(
+                        tenant_id,
+                        store_id,
+                        "rececon",
+                        patient.local_patient_number,
+                        "",
+                        found,
+                        now,
+                    )
             profile = repo.get_profile(tenant_id, found)
             if profile is not None and (
                 profile.full_name != patient.name
@@ -246,6 +264,12 @@ class SqlAlchemyNsipsCareReceptionGateway:
                     ),
                 )
             return found
+        if patient.local_patient_number:
+            mapped = repo.find_patient_by_external_id(
+                tenant_id, store_id, "rececon", patient.local_patient_number, ""
+            )
+            if mapped is not None:
+                raise ApplicationConflictError("同じレセコン患者番号が別の患者に紐付いています。")
         patient_id = CarePatientId(ids.new_id())
         repo.add_profile(
             tenant_id,
