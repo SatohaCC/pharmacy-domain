@@ -1141,18 +1141,50 @@ def test_prescription_matrix_excludes_draft_scheduled_future_and_fixes_jst_date(
         nsips_receipt_version=1,
         dispensed_medications=[_med(brand_name="訂正前旧薬H", days="30日")],
     )
-    csv_row = (
-        "R-MAT-EXCL,除外 境界子,ジョガイ キョウカイコ,1980-01-01,女,"
-        "123456,82700001,東京都,RCPT-MAT-H,2027-01-12T10:00:00+09:00,"
-        "テスト病院,内科,医師 太郎,2027-01-12,"
-        "9999999,訂正後上書き薬H,朝食後,1錠,1回,14日,14,2027-01-12"
+    upd_res = s.pharmacist.post(
+        f"{_API}/stores/{s.store_a}/nsips-import",
+        json={
+            "file_name": "U_RCPT-MAT-H.json",
+            "patient": {
+                "insurance_symbol": "123456",
+                "insurance_number": "82700001",
+                "name": "除外 境界子",
+                "kana": "ジョガイ キョウカイコ",
+                "date_of_birth": "1980-01-01",
+                "sex": "female",
+                "address": "東京都",
+            },
+            "prescription": {
+                "institution_name": "テスト病院",
+                "department_name": "内科",
+                "prescriber_name": "医師 太郎",
+                "prescription_date": "2027-01-12",
+                "dispensing_date": "2027-01-12",
+                "rp_groups": [
+                    {
+                        "rp_number": 1,
+                        "dosage_form_code": "1",
+                        "usage_name": "朝食後",
+                        "daily_frequency": 1,
+                        "dispensing_quantity": 14,
+                        "drugs": [
+                            {
+                                "drug_code": "9999999",
+                                "drug_name": "訂正後上書き薬H",
+                                "dosage": "1錠",
+                                "dosage_quantity": 14.0,
+                                "single_dose_amount": 1.0,
+                                "days_supply": 14,
+                            }
+                        ],
+                    }
+                ],
+            },
+            "billing": {"points": []},
+        },
     )
-    csv_res = s.pharmacist.post(
-        f"{_API}/stores/{s.store_a}/nsips-csv-import",
-        json={"payload": f"{_CSV_HEADER}\n{csv_row}\n"},
-    )
-    assert csv_res.status_code == 200, csv_res.text
-    assert csv_res.json()["results"][0]["applied"] == "overwrote"
+    assert upd_res.status_code == 201, upd_res.text
+    assert upd_res.json()["status"] == "applied"
 
     # 再完了前（reopen_pending=True）は ev-overwrite も除外される。
     before_recomplete = _get_matrix(s.pharmacist, s.store_a, patient_ref)

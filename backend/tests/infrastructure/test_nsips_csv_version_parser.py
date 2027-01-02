@@ -76,3 +76,13 @@ def test_parser_supports_dynamic_layout_registration_and_custom_delimiter() -> N
 
     parsed = parser.parse("k1\tk2\nv1\tv2\n")
     assert parsed.row_count == 2
+
+
+def test_parser_rejects_mismatched_key_and_duplicate_registration() -> None:
+    """キーと column_count の不一致および重複登録を ValueError で拒否する。"""
+    with pytest.raises(ValueError):
+        VersionedNsipsCsvParser(layouts={22: _dummy_layout(10)})
+
+    parser = VersionedNsipsCsvParser(layouts={3: _dummy_layout(3)})
+    with pytest.raises(ValueError):
+        parser.register(_dummy_layout(3))

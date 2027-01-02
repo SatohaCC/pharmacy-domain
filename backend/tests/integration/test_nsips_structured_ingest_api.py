@@ -276,6 +276,54 @@ def test_applied_ledger_rejects_different_payload_without_overwriting_original(
     assert json.loads(row["raw_payload"]) == original_body
 
 
+def test_update_changing_only_dose_frequency_or_quantity_is_applied(
+    care: CareScenario, store_access_db: Path
+) -> None:
+    """INV-E4 / Codex P1: dosage_quantity・single_dose_amount・daily_frequency 変更が反映される。"""
+    url = f"{_API}/stores/{care.store_a}/nsips-import"
+    base_body = _structured_body("A_20260206-0001.json")
+    rx = base_body["prescription"]
+    assert isinstance(rx, dict)
+    rp = rx["rp_groups"][0]
+    rp["daily_frequency"] = 1
+    rp["drugs"][0]["dosage_quantity"] = 14.0
+    rp["drugs"][0]["single_dose_amount"] = 1.0
+
+    created = care.writer.post(url, json=base_body)
+    assert created.status_code == 201, created.text
+    event_id = created.json()["reception_id"]
+    _confirm_event(care, event_id, draft_text="初回")
+
+    # daily_frequency / single_dose_amount / dosage_quantity のみ変更した U_ を送信
+    update_body = json.loads(json.dumps(base_body))
+    update_body["file_name"] = "U_20260206-0001.json"
+    update_body["prescription"]["rp_groups"][0]["daily_frequency"] = 3
+    update_body["prescription"]["rp_groups"][0]["drugs"][0]["dosage_quantity"] = 42.0
+    update_body["prescription"]["rp_groups"][0]["drugs"][0]["single_dose_amount"] = 2.0
+
+    updated = care.writer.post(url, json=update_body)
+    assert updated.status_code == 201, updated.text
+    assert updated.json()["status"] == "applied"
+
+    engine = create_app_engine(str(store_access_db))
+    try:
+        with engine.connect() as conn:
+            row = (
+                conn.execute(sa.select(care_events_table).where(care_events_table.c.id == event_id))
+                .mappings()
+                .one()
+            )
+    finally:
+        engine.dispose()
+    assert row["reopen_pending"] in (True, 1)
+    assert row["nsips_receipt_version"] == 2
+    raw_meds = row["dispensed_medications"]
+    med = json.loads(raw_meds)[0] if isinstance(raw_meds, str) else raw_meds[0]
+    assert med["frequency_per_day"] == "3"
+    assert med["dispensed_quantity"] == "42.0"
+    assert med["dose_per_time"] == "2.0"
+
+
 def test_structured_missing_fields_and_early_update_delete_return_201_failed(
     care: CareScenario,
 ) -> None:

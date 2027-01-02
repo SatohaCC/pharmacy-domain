@@ -271,8 +271,10 @@ def test_migration_0056_retains_care_events_through_downgrade_and_upgrade(
 ) -> None:
     manual = _create(care.writer, care.store_a)
     imported = _import_demo(care.writer, care.store_a)
-    assert manual.status_code == 201 and imported.status_code == 200
-    manual_id, imported_id = manual.json()["id"], imported.json()["id"]
+    assert manual.status_code == 201 and imported.status_code == 201
+    manual_id = manual.json()["id"]
+    imported_id = imported.json()["reception_id"]
+    imported_patient_id = imported.json()["patient_id"]
     draft = care.writer.put(
         f"/api/tenant/medication-history/stores/{care.store_a}/events/{imported_id}/draft",
         json={"version": 1, "entries": {"SOAP": "移行確認用の下書き"}},
@@ -303,14 +305,21 @@ def test_migration_0056_retains_care_events_through_downgrade_and_upgrade(
             for index in indexes
             if index["name"] == "uq_care_events_source_receipt" and index["unique"]
         ] == [["tenant_id", "store_id", "source_receipt_id"]]
-        history = care.writer.post(
+        manual_history = care.writer.post(
             f"/api/tenant/medication-history/stores/{care.store_a}/patient-history",
             json={"patient_id": "synthetic-patient"},
         )
-        assert history.status_code == 200, history.text
-        assert {event["id"]: event["draft"] for event in history.json()["events"]} == {
-            manual_id: None,
-            imported_id: {"SOAP": "移行確認用の下書き"},
+        imported_history = care.writer.post(
+            f"/api/tenant/medication-history/stores/{care.store_a}/patient-history",
+            json={"patient_id": imported_patient_id},
+        )
+        assert manual_history.status_code == 200, manual_history.text
+        assert imported_history.status_code == 200, imported_history.text
+        assert {event["id"]: event["draft"] for event in manual_history.json()["events"]} == {
+            manual_id: None
+        }
+        assert {event["id"]: event["draft"] for event in imported_history.json()["events"]} == {
+            imported_id: {"SOAP": "移行確認用の下書き"}
         }
     finally:
         engine.dispose()

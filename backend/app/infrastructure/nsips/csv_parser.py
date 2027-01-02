@@ -35,11 +35,21 @@ class VersionedNsipsCsvParser:
         if len(delimiter) != 1:
             raise ValueError("delimiter は 1 文字で指定してください。")
         # 実ベンダーの NSIPS CSV 列位置は未検証のため、既定は未登録（空）。
-        self._layouts: dict[int, NsipsCsvLayout] = dict(layouts) if layouts is not None else {}
+        self._layouts: dict[int, NsipsCsvLayout] = {}
+        if layouts is not None:
+            for key, layout in layouts.items():
+                if key != layout.column_count:
+                    raise ValueError(
+                        f"レイアウト登録キー ({key}) と column_count ({layout.column_count}) "
+                        "が一致しません。"
+                    )
+                self._layouts[key] = layout
         self._delimiter = delimiter
 
     def register(self, layout: NsipsCsvLayout) -> None:
-        """列数をキーとして CSV レイアウトを登録する。"""
+        """列数をキーとして CSV レイアウトを登録する（重複登録は拒否）。"""
+        if layout.column_count in self._layouts:
+            raise ValueError(f"列数 {layout.column_count} のレイアウトは既に登録されています。")
         self._layouts[layout.column_count] = layout
 
     def parse(self, payload: str) -> ParsedNsipsCsv:

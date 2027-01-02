@@ -399,6 +399,12 @@ class NsipsImportService:
             if ledger is None or ledger.status is not NsipsImportStatus.APPLIED:
                 raise cause
             event = self._applied_ledger_event(uow, ctx, store, ledger)
+            if not _canonical_json_equal(ledger.raw_payload, raw_payload):
+                raise ApplicationConflictError(
+                    "適用済みの同一ファイルID・操作に対して異なる内容が再送されました。",
+                    code="NSIPS_ALREADY_APPLIED_CONFLICT",
+                    details={"import_file_id": ledger.id.value},
+                )
             nsips_import_file_id_context.set(ledger.id.value)
             return NsipsIngestResponse(
                 file_id=parsed_name.file_id,
@@ -406,7 +412,7 @@ class NsipsImportService:
                 status="applied",
                 reception_id=event.event_id.value if event is not None else None,
                 patient_id=event.patient_id.value if event is not None else None,
-                already_applied=ledger.raw_payload == raw_payload,
+                already_applied=True,
             )
 
     def _apply_json_operation(
@@ -448,6 +454,24 @@ class NsipsImportService:
             summary = gateway.find_reception_by_file_id(ctx.tenant_id, store, file_id)
             if summary is None:
                 raise _NsipsTargetNotFoundError
+            reception_date = parsed.prescription.dispensing_date
+            newer_event_id = uow.nsips_import_files.find_newer_applied_target(
+                ctx.tenant_id,
+                store,
+                file_id,
+                reception_date,
+                summary.patient_id,
+                received_at=ledger.received_at,
+                ledger_id=ledger.id,
+            )
+            if newer_event_id is not None:
+                newer_summary = gateway.get_event_summary(ctx.tenant_id, store, newer_event_id)
+                if newer_summary is not None:
+                    return (
+                        newer_summary,
+                        (newer_summary.event_id,),
+                        ((file_id, newer_summary.event_id.value),),
+                    )
             updated = gateway.update_json_reception(
                 tenant_id=ctx.tenant_id,
                 store_id=store,

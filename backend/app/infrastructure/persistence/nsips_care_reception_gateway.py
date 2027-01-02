@@ -1,9 +1,10 @@
 """NSIPS 取込による薬歴受付への反映を同一接続上で行う Gateway 実装。"""
 
 import hashlib
+import json
 import secrets
 from collections.abc import Sequence
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import UTC, date, datetime
 
 from sqlalchemy import Connection
@@ -84,60 +85,15 @@ def _prescription_medications(prescription: ParsedNsipsPrescription) -> tuple[Me
 
 
 def _structured_content_hash(file_id: str, payload: ParsedNsipsPayload) -> str:
-    """構造化 NSIPS ペイロードの内容ハッシュを算出する。"""
-    parts = [file_id]
-    if payload.patient is not None:
-        p = payload.patient
-        parts.extend(
-            [
-                p.insurance_symbol,
-                p.insurance_number,
-                p.name,
-                p.kana,
-                p.date_of_birth.isoformat(),
-                p.sex,
-                p.address,
-                p.local_patient_number,
-            ]
-        )
-    if payload.prescription is not None:
-        rx = payload.prescription
-        parts.extend(
-            [
-                rx.institution_name,
-                rx.department_name,
-                rx.prescriber_name,
-                rx.prescription_date.isoformat(),
-                rx.dispensing_date.isoformat(),
-                rx.expiration_date.isoformat() if rx.expiration_date is not None else "",
-                rx.remaining_medication_check_code,
-                str(rx.refill_total_uses) if rx.refill_total_uses is not None else "",
-            ]
-        )
-        for group in rx.rp_groups:
-            parts.extend(
-                [
-                    str(group.rp_number),
-                    group.dosage_form_code,
-                    group.usage_code,
-                    group.usage_name,
-                    str(group.dispensing_quantity),
-                ]
-            )
-            for drug in group.drugs:
-                parts.extend(
-                    [
-                        drug.drug_code,
-                        drug.drug_name,
-                        drug.dosage,
-                        str(drug.days_supply),
-                        drug.yj_code,
-                    ]
-                )
-    if payload.billing is not None:
-        for point in payload.billing.points:
-            parts.extend([point.code, point.name, str(point.points), point.category])
-    return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
+    """構造化 NSIPS ペイロード全フィールドの正規化 JSON ハッシュを算出する。"""
+    canonical = json.dumps(
+        {"file_id": file_id, "payload": asdict(payload)},
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        default=lambda value: value.isoformat() if isinstance(value, date) else str(value),
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def _receipt_content_hash(receipt: NsipsCsvReceipt) -> str:

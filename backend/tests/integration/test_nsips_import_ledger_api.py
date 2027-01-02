@@ -378,3 +378,67 @@ def test_concurrent_same_key_ingest_is_idempotent(
     finally:
         engine.dispose()
     assert ledger_count == 1
+
+
+def test_concurrent_different_payload_same_key_returns_one_201_and_one_409(
+    care: CareScenario,
+) -> None:
+    """INV-E1 / INV-S1: 同一キーへ異内容を並行送信すると片方 201・片方 409 になる。"""
+    url = f"{_API}/stores/{care.store_a}/nsips-import"
+    body_a = _structured_body("A_concurrent-diff.json", drug_name="薬剤A")
+    body_b = _structured_body("A_concurrent-diff.json", drug_name="薬剤B")
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        futures = [
+            executor.submit(care.writer.post, url, json=body_a),
+            executor.submit(care.writer.post, url, json=body_b),
+        ]
+        results = [f.result() for f in futures]
+
+    statuses = sorted(r.status_code for r in results)
+    assert statuses == [201, 409], [(r.status_code, r.text) for r in results]
+
+
+def test_reprocessing_older_failed_update_does_not_overwrite_newer_bulk_update(
+    care: CareScenario, store_access_db: Path
+) -> None:
+    """INV-E4 / INV-S1: 古い failed U_ 再処理で最新 B_ 内容が巻き戻らない。"""
+    url = f"{_API}/stores/{care.store_a}/nsips-import"
+
+    # 1. U_ 先着失敗（対象なし）
+    early_u = care.writer.post(url, json=_structured_body("U_order-001.json", drug_name="古いU薬"))
+    assert early_u.status_code == 201 and early_u.json()["status"] == "failed"
+    u_ledger_id = early_u.headers["X-Nsips-Import-File-Id"]
+
+    # 2. A_ 登録
+    created = care.writer.post(url, json=_structured_body("A_order-001.json", drug_name="初期A薬"))
+    assert created.status_code == 201 and created.json()["status"] == "applied"
+    event_id = created.json()["reception_id"]
+
+    # 3. B_（一括更新）で最新内容を適用
+    bulk_u = care.writer.post(url, json=_structured_body("B_order-001.json", drug_name="最新B薬"))
+    assert bulk_u.status_code == 201 and bulk_u.json()["operation"] == "update"
+    assert bulk_u.json()["status"] == "applied"
+
+    # 4. 古い U_ 台帳を再処理しても最新 B_ の薬剤名は巻き戻らない
+    reprocessed = care.writer.post(
+        f"{_API}/stores/{care.store_a}/nsips-imports/{u_ledger_id}/reprocess"
+    )
+    assert reprocessed.status_code == 200, reprocessed.text
+
+    engine = create_app_engine(str(store_access_db))
+    try:
+        with engine.connect() as conn:
+            row = (
+                conn.execute(sa.select(care_events_table).where(care_events_table.c.id == event_id))
+                .mappings()
+                .one()
+            )
+    finally:
+        engine.dispose()
+    meds = (
+        json.loads(row["dispensed_medications"])
+        if isinstance(row["dispensed_medications"], str)
+        else row["dispensed_medications"]
+    )
+    assert meds[0]["brand_name"] == "最新B薬"
