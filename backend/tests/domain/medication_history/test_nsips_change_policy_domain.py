@@ -113,3 +113,31 @@ def test_csv_overwrite_unconfirmed_event_does_not_mark_reopen_pending_or_visible
     assert updated.nsips_change_visible is False
     assert updated.nsips_receipt_version == 2
     assert updated.version == unconfirmed.version + 1
+
+
+def test_csv_overwrite_keep_completed_clears_existing_reopen_pending() -> None:
+    """KEEP_COMPLETED 方針の実変更時に既存の再完了待ちを解消し確定情報と記載を保持する。"""
+    base = _confirmed_event()
+    keep_settings = replace(base.settings, nsips_change_policy=NsipsChangePolicy.KEEP_COMPLETED)
+    pending = replace(
+        base,
+        settings=keep_settings,
+        reopen_pending=True,
+        nsips_receipt_version=1,
+    )
+    updated_drugs = (_drug("アムロジピン錠5mg", "14日"),)
+
+    updated = pending.apply_csv_overwrite(
+        occurred_at=_now(),
+        dispensed_medications=updated_drugs,
+        source_content_hash="hash-v2",
+        nsips_receipt_version=2,
+    )
+
+    assert updated.reopen_pending is False
+    assert updated.nsips_change_visible is True
+    assert updated.draft == pending.draft
+    assert updated.confirmed_by == pending.confirmed_by
+    assert updated.confirmed_at == pending.confirmed_at
+    assert updated.version == pending.version + 1
+    assert updated.nsips_receipt_version == 2

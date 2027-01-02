@@ -33,7 +33,6 @@ from app.application.nsips.ports import (
 from app.application.nsips.reception import (
     CsvRowError,
     NsipsCsvParser,
-    NsipsCsvReceipt,
     NsipsCsvValidationError,
     NsipsFileNameParser,
     ParsedNsipsCsv,
@@ -380,6 +379,10 @@ class NsipsImportService:
             raise ApplicationValidationError("未来の受付日時は指定できません。")
         reception_date = received.received_at.astimezone(JAPAN_TIME).date()
         gateway = uow.care_receptions
+        # 有効な同番号の紐付けとの衝突（409）を受信順ガードより先に判定する。
+        summary = gateway.find_reception(
+            ctx.tenant_id, store, received.receipt_id, reception_date, patient
+        )
         newer_event_id = uow.nsips_import_files.find_newer_applied_target(
             ctx.tenant_id,
             store,
@@ -397,9 +400,6 @@ class NsipsImportService:
                     (newer_summary.event_id,),
                     ((received.receipt_id, newer_summary.event_id.value),),
                 )
-        summary = gateway.find_reception(
-            ctx.tenant_id, store, received.receipt_id, reception_date, patient
-        )
         operation = ledger.operation
         if operation is NsipsOperation.DELETE:
             if summary is None:
@@ -620,13 +620,16 @@ class NsipsImportService:
         operation = ledger.operation
         gateway = uow.care_receptions
         repo = uow.nsips_import_files
-        resolved: list[
-            tuple[NsipsCsvReceipt, CareEventId | None, NsipsAppliedEventSummary | None]
-        ] = []
-        # 読取専用で全受付の照合・衝突・受信順判定を済ませ、D等の拒否時に変更を残さない。
+        results: list[NsipsCsvReceiptResult] = []
+        # 既存のロックとネストしたトランザクション内で、先行受付による患者紐付け変更を
+        # 後続受付の照合・受信順判定へ反映するため、受付ごとに順次処理する。
         for receipt in parsed_csv.receipts:
             patient_id = gateway.lookup_csv_patient(ctx.tenant_id, store, receipt)
             reception_date = receipt.received_at.astimezone(JAPAN_TIME).date()
+            # 有効な同番号の紐付けとの衝突（409）を受信順ガードより先に判定する。
+            summary = gateway.find_reception(
+                ctx.tenant_id, store, receipt.receipt_id, reception_date, patient_id
+            )
             newer_event_id: CareEventId | None = None
             if patient_id is not None:
                 newer_event_id = repo.find_newer_applied_target(
@@ -639,34 +642,23 @@ class NsipsImportService:
                     ledger_id=ledger.id,
                 )
             if newer_event_id is not None:
-                resolved.append((receipt, newer_event_id, None))
-                continue
-            summary = gateway.find_reception(
-                ctx.tenant_id, store, receipt.receipt_id, reception_date, patient_id
-            )
-            if operation is NsipsOperation.DELETE and summary is None:
-                raise _NsipsTargetNotFoundError
-            resolved.append((receipt, None, summary))
-        results: list[NsipsCsvReceiptResult] = []
-        for receipt, newer_event_id, summary in resolved:
-            if newer_event_id is not None:
                 event_summary = gateway.get_event_summary(ctx.tenant_id, store, newer_event_id)
-                if event_summary is None:
-                    continue
-                results.append(
-                    NsipsCsvReceiptResult(
-                        receipt_id=receipt.receipt_id,
-                        event_id=event_summary.event_id.value,
-                        version=event_summary.version,
-                        public_ref=event_summary.public_ref,
-                        patient_id=event_summary.patient_id.value,
-                        created_patient=False,
-                        applied="skipped",
+                if event_summary is not None:
+                    results.append(
+                        NsipsCsvReceiptResult(
+                            receipt_id=receipt.receipt_id,
+                            event_id=event_summary.event_id.value,
+                            version=event_summary.version,
+                            public_ref=event_summary.public_ref,
+                            patient_id=event_summary.patient_id.value,
+                            created_patient=False,
+                            applied="skipped",
+                        )
                     )
-                )
-                continue
+                    continue
             if operation is NsipsOperation.DELETE:
-                assert summary is not None
+                if summary is None:
+                    raise _NsipsTargetNotFoundError
                 results.extend(
                     gateway.unlink_csv_registration_targets(
                         tenant_id=ctx.tenant_id,

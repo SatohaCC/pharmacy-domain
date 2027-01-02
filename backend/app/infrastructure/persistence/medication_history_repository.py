@@ -1,7 +1,5 @@
 """薬歴と設定の SQLAlchemy 永続化。"""
 
-import csv
-import io
 import json
 from collections.abc import Sequence
 from datetime import UTC, date, datetime
@@ -27,6 +25,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.application.foundation.errors import ApplicationConflictError
 from app.application.medication_history.ports import PRESCRIPTION_MATRIX_OFFSET_CAP
+from app.application.nsips.reception import NsipsCsvValidationError
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import JAPAN_TIME
@@ -92,6 +91,7 @@ from app.domain.nsips.identifiers import NsipsImportFileId
 from app.domain.nsips.primitives import NsipsFailureReason, NsipsFileId, NsipsFileName
 from app.domain.nsips.value_objects import NsipsImportStatus, NsipsOperation
 from app.domain.store.identifiers import StoreId
+from app.infrastructure.demo_nsips_csv_parser import parse_nsips_csv
 from app.infrastructure.persistence.database import (
     care_custom_event_types_table,
     care_event_links_table,
@@ -505,14 +505,10 @@ def _legacy_result_receipt_pairs(
     receipt_ids: list[str] = []
     if fmt == "csv":
         try:
-            reader = csv.DictReader(io.StringIO(raw_payload))
-            seen: set[str] = set()
-            for csv_row in reader:
-                rcpt = csv_row.get("receipt_id")
-                if isinstance(rcpt, str) and rcpt and rcpt not in seen:
-                    seen.add(rcpt)
-                    receipt_ids.append(rcpt)
-        except csv.Error, ValueError:
+            # 冪等再送と同じパーサーで BOM・空行・ヘッダー/各セルの前後空白を正規化する。
+            parsed_csv = parse_nsips_csv(raw_payload)
+            receipt_ids = [receipt.receipt_id for receipt in parsed_csv.receipts]
+        except NsipsCsvValidationError:
             receipt_ids = []
     else:
         try:

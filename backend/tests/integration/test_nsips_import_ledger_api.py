@@ -2282,6 +2282,20 @@ def test_issue1058_tc05_system_receipt_order_and_monotonic_guard(
     assert reprocessed_stale.status_code == 200, reprocessed_stale.text
     assert reprocessed_stale.json()["status"] == "applied"
     assert _event_row(store_access_db, stale_event_id).source_receipt_id is None
+    engine = create_app_engine(str(store_access_db))
+    try:
+        with engine.connect() as conn:
+            linked_stale_count = conn.execute(
+                sa.select(sa.func.count())
+                .select_from(care_events_table)
+                .where(
+                    care_events_table.c.store_id == care.store_a,
+                    care_events_table.c.source_receipt_id == "RCPT-ORD-STALE",
+                )
+            ).scalar_one()
+    finally:
+        engine.dispose()
+    assert linked_stale_count == 0
 
     # 3. 対照: より新しい failed 台帳があっても古い有効入力の適用を妨げない
     t6 = datetime(2026, 2, 3, 9, 0, 0, tzinfo=JAPAN_TIME)
@@ -2835,3 +2849,330 @@ def test_issue1058_tc09_json_csv_json_cross_format_and_filename_omitted(
     omitted_ledger_id = omitted.headers.get("X-Nsips-Import-File-Id")
     assert omitted_ledger_id
     assert _get_ledger(care, omitted_ledger_id)["status"] == "applied"
+
+
+def _active_event_ids_by_receipt(
+    store_access_db: Path, store_id: str, receipt_id: str
+) -> list[str]:
+    engine = create_app_engine(str(store_access_db))
+    try:
+        with engine.connect() as conn:
+            return [
+                str(row_id)
+                for row_id in conn.execute(
+                    sa.select(care_events_table.c.id).where(
+                        care_events_table.c.store_id == store_id,
+                        care_events_table.c.source_receipt_id == receipt_id,
+                    )
+                ).scalars()
+            ]
+    finally:
+        engine.dispose()
+
+
+def test_issue1058_csv_batch_reprocess_does_not_resurrect_deleted_receipt(
+    care: CareScenario,
+    store_access_db: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """回帰: CSV 一括再処理で先行受付が患者を紐付けても後続の削除済み受付は復活しない。"""
+    t0 = datetime(2026, 2, 5, 8, 0, 0, tzinfo=JAPAN_TIME)
+    t1 = datetime(2026, 2, 5, 9, 0, 0, tzinfo=JAPAN_TIME)
+    t2 = datetime(2026, 2, 5, 10, 0, 0, tzinfo=JAPAN_TIME)
+    t3 = datetime(2026, 2, 5, 11, 0, 0, tzinfo=JAPAN_TIME)
+    t4 = datetime(2026, 2, 5, 12, 0, 0, tzinfo=JAPAN_TIME)
+
+    monkeypatch.setattr(SystemClock, "now", lambda _clock: t0)
+    base_res = _post_csv(
+        care.writer,
+        care.store_a,
+        _csv(
+            _csv_row(
+                receipt_id="RCPT-BATCH-BASE",
+                received_at="2026-02-05T08:00:00+09:00",
+                rececon_id="R-BATCH-1",
+                insurance_symbol="111101",
+                insurance_number="00000001",
+            )
+        ),
+        file_name="A20260205101.csv",
+    )
+    assert base_res.status_code == 200, base_res.text
+    patient_id = base_res.json()["results"][0]["patient_id"]
+
+    # 先行受付は既存患者へ新規レセコンIDを紐付け、後続受付はそのレセコンIDのみ一致する。
+    monkeypatch.setattr(SystemClock, "now", lambda _clock: t1)
+    failed_batch = _post_csv(
+        care.writer,
+        care.store_a,
+        _csv(
+            _csv_row(
+                receipt_id="RCPT-BATCH-LINK",
+                received_at="2026-02-05T09:00:00+09:00",
+                rececon_id="R-BATCH-LINK",
+                insurance_symbol="111101",
+                insurance_number="00000001",
+                drug_name="先行紐付け薬",
+            ),
+            _csv_row(
+                receipt_id="RCPT-BATCH-STALE",
+                received_at="2026-02-05T09:30:00+09:00",
+                rececon_id="R-BATCH-LINK",
+                insurance_symbol="222202",
+                insurance_number="00000002",
+                drug_name="復活禁止バッチ薬",
+            ),
+        ),
+        file_name="U20260205102.csv",
+    )
+    assert failed_batch.status_code == 422
+    batch_ledger_id = failed_batch.json()["details"]["import_file_id"]
+
+    monkeypatch.setattr(SystemClock, "now", lambda _clock: t2)
+    newer_a = _post_csv(
+        care.writer,
+        care.store_a,
+        _csv(
+            _csv_row(
+                receipt_id="RCPT-BATCH-STALE",
+                received_at="2026-02-05T09:30:00+09:00",
+                rececon_id="R-BATCH-1",
+                insurance_symbol="111101",
+                insurance_number="00000001",
+                drug_name="正規バッチ薬",
+            )
+        ),
+        file_name="A20260205103.csv",
+    )
+    assert newer_a.status_code == 200, newer_a.text
+    stale_event_id = newer_a.json()["results"][0]["event_id"]
+
+    monkeypatch.setattr(SystemClock, "now", lambda _clock: t3)
+    newer_d = _post_csv(
+        care.writer,
+        care.store_a,
+        _csv(
+            _csv_row(
+                receipt_id="RCPT-BATCH-STALE",
+                received_at="2026-02-05T09:30:00+09:00",
+                rececon_id="R-BATCH-1",
+                insurance_symbol="111101",
+                insurance_number="00000001",
+                drug_name="正規バッチ薬",
+            )
+        ),
+        file_name="D20260205104.csv",
+    )
+    assert newer_d.status_code == 200, newer_d.text
+    assert _event_row(store_access_db, stale_event_id).source_receipt_id is None
+
+    monkeypatch.setattr(SystemClock, "now", lambda _clock: t4)
+    reprocessed = care.writer.post(
+        f"{_API}/stores/{care.store_a}/nsips-imports/{batch_ledger_id}/reprocess"
+    )
+    assert reprocessed.status_code == 200, reprocessed.text
+    assert reprocessed.json()["status"] == "applied"
+    assert _event_row(store_access_db, stale_event_id).source_receipt_id is None
+    assert _active_event_ids_by_receipt(store_access_db, care.store_a, "RCPT-BATCH-STALE") == []
+    link_events = _active_event_ids_by_receipt(store_access_db, care.store_a, "RCPT-BATCH-LINK")
+    assert len(link_events) == 1
+    assert (
+        _history_event(care, patient_id, link_events[0])["dispensed_medications"][0]["brand_name"]
+        == "先行紐付け薬"
+    )
+
+
+def test_issue1058_legacy_csv_ledger_with_whitespace_protects_latest_receipt(
+    care: CareScenario,
+    store_access_db: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """回帰: result_receipts 未保持の空白付き旧 CSV 台帳でも最新受付が保護される。"""
+    t1 = datetime(2026, 2, 6, 9, 0, 0, tzinfo=JAPAN_TIME)
+    t2 = datetime(2026, 2, 6, 10, 0, 0, tzinfo=JAPAN_TIME)
+    t3 = datetime(2026, 2, 6, 11, 0, 0, tzinfo=JAPAN_TIME)
+
+    monkeypatch.setattr(SystemClock, "now", lambda _clock: t1)
+    stale_u = _post_csv(
+        care.writer,
+        care.store_a,
+        _csv(
+            _csv_row(
+                receipt_id="RCPT-WS-001",
+                received_at="2026-02-06T09:30:00+09:00",
+                drug_name="旧上書き薬",
+            )
+        ),
+        file_name="U20260206101.csv",
+    )
+    assert stale_u.status_code == 422
+    stale_ledger_id = stale_u.json()["details"]["import_file_id"]
+
+    monkeypatch.setattr(SystemClock, "now", lambda _clock: t2)
+    padded_header = _CSV_HEADER.replace("receipt_id", " receipt_id ")
+    padded_row = _csv_row(
+        receipt_id=" RCPT-WS-001 ",
+        received_at="2026-02-06T09:30:00+09:00",
+        drug_name="最新保護薬",
+    )
+    newer_a = _post_csv(
+        care.writer,
+        care.store_a,
+        f"\ufeff\n{padded_header}\n{padded_row}\n",
+        file_name="A20260206102.csv",
+    )
+    assert newer_a.status_code == 200, newer_a.text
+    newer_ledger_id = newer_a.headers["X-Nsips-Import-File-Id"]
+    event_id = newer_a.json()["results"][0]["event_id"]
+    patient_id = newer_a.json()["results"][0]["patient_id"]
+
+    engine = create_app_engine(str(store_access_db))
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                sa.update(nsips_import_files_table)
+                .where(nsips_import_files_table.c.id == newer_ledger_id)
+                .values(result_receipts=None)
+            )
+    finally:
+        engine.dispose()
+
+    monkeypatch.setattr(SystemClock, "now", lambda _clock: t3)
+    reprocessed = care.writer.post(
+        f"{_API}/stores/{care.store_a}/nsips-imports/{stale_ledger_id}/reprocess"
+    )
+    assert reprocessed.status_code == 200, reprocessed.text
+    assert reprocessed.json()["status"] == "applied"
+    assert [
+        m["brand_name"] for m in _history_event(care, patient_id, event_id)["dispensed_medications"]
+    ] == ["最新保護薬"]
+
+
+@pytest.mark.parametrize("fmt", ["json", "csv"])
+@pytest.mark.parametrize("conflict_kind", ["date", "patient"])
+def test_issue1058_active_conflict_not_hidden_by_newer_applied_ledger(
+    care: CareScenario,
+    store_access_db: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fmt: str,
+    conflict_kind: str,
+) -> None:
+    """回帰: 過去の適用済み台帳があっても有効な同番号受付との衝突は 409 を返す。"""
+    t1 = datetime(2026, 2, 7, 9, 0, 0, tzinfo=JAPAN_TIME)
+    t2 = datetime(2026, 2, 7, 10, 0, 0, tzinfo=JAPAN_TIME)
+    t3 = datetime(2026, 2, 7, 11, 0, 0, tzinfo=JAPAN_TIME)
+    t4 = datetime(2026, 2, 7, 12, 0, 0, tzinfo=JAPAN_TIME)
+    t5 = datetime(2026, 2, 7, 13, 0, 0, tzinfo=JAPAN_TIME)
+    receipt_id = f"RCPT-CONF-{fmt}-{conflict_kind}"
+
+    # 別患者衝突用に2人目の登録済み患者を用意する。
+    monkeypatch.setattr(SystemClock, "now", lambda _clock: t1 - timedelta(hours=1))
+    other_pat_res = _post_csv(
+        care.writer,
+        care.store_a,
+        _csv(
+            _csv_row(
+                receipt_id=f"RCPT-OTHER-{fmt}-{conflict_kind}",
+                received_at="2026-02-07T08:00:00+09:00",
+                rececon_id=f"R-OTHER-{fmt}-{conflict_kind}",
+                insurance_symbol="333303",
+                insurance_number="00000003",
+                patient_name="別患者 次郎",
+            )
+        ),
+        file_name=f"A202602070{fmt[0]}{conflict_kind[0]}.csv",
+    )
+    assert other_pat_res.status_code == 200, other_pat_res.text
+    other_patient_id = other_pat_res.json()["results"][0]["patient_id"]
+
+    # t1: 未来時刻で失敗する古い台帳（P1 / 2026-02-07）
+    monkeypatch.setattr(SystemClock, "now", lambda _clock: t1)
+    stale_res = _post_by_format(
+        care.writer,
+        care.store_a,
+        fmt,
+        op_char="U",
+        file_id=f"202602071{fmt[0]}{conflict_kind[0]}",
+        receipt_id=receipt_id,
+        received_at="2026-02-07T09:30:00+09:00",
+    )
+    assert stale_res.status_code == 422
+    stale_ledger_id = stale_res.json()["details"]["import_file_id"]
+
+    # t2: 同日・同患者で適用 → t3: D で紐付け解除（e1 は履歴として残る）
+    monkeypatch.setattr(SystemClock, "now", lambda _clock: t2)
+    applied_old = _post_by_format(
+        care.writer,
+        care.store_a,
+        fmt,
+        op_char="A",
+        file_id=f"202602072{fmt[0]}{conflict_kind[0]}",
+        receipt_id=receipt_id,
+        received_at="2026-02-07T09:30:00+09:00",
+    )
+    assert applied_old.status_code == 200, applied_old.text
+    old_event_id = _extract_event_id(fmt, applied_old)
+
+    monkeypatch.setattr(SystemClock, "now", lambda _clock: t3)
+    deleted_old = _post_by_format(
+        care.writer,
+        care.store_a,
+        fmt,
+        op_char="D",
+        file_id=f"202602073{fmt[0]}{conflict_kind[0]}",
+        receipt_id=receipt_id,
+        received_at="2026-02-07T09:30:00+09:00",
+    )
+    assert deleted_old.status_code == 200, deleted_old.text
+    assert _event_row(store_access_db, old_event_id).source_receipt_id is None
+
+    # t4: 同じ受付番号で別日または別患者の有効な受付を作成（e2）
+    monkeypatch.setattr(SystemClock, "now", lambda _clock: t4)
+    conflict_dt = (
+        "2026-02-06T09:30:00+09:00" if conflict_kind == "date" else "2026-02-07T09:30:00+09:00"
+    )
+    if fmt == "json":
+        active_patient = _PATIENT if conflict_kind == "date" else other_patient_id
+        conflict_res = _post_json(
+            care.writer,
+            care.store_a,
+            patient_id=active_patient,
+            receipt_id=receipt_id,
+            received_at=conflict_dt,
+            file_name=f"A202602074{fmt[0]}{conflict_kind[0]}.json",
+        )
+    else:
+        conflict_row = (
+            _csv_row(receipt_id=receipt_id, received_at=conflict_dt)
+            if conflict_kind == "date"
+            else _csv_row(
+                receipt_id=receipt_id,
+                received_at=conflict_dt,
+                rececon_id=f"R-OTHER-{fmt}-{conflict_kind}",
+                insurance_symbol="333303",
+                insurance_number="00000003",
+                patient_name="別患者 次郎",
+            )
+        )
+        conflict_res = _post_csv(
+            care.writer,
+            care.store_a,
+            _csv(conflict_row),
+            file_name=f"A202602074{fmt[0]}{conflict_kind[0]}.csv",
+        )
+    assert conflict_res.status_code == 200, conflict_res.text
+    active_event_id = _extract_event_id(fmt, conflict_res)
+    assert active_event_id != old_event_id
+    before_active = _event_row(store_access_db, active_event_id)
+
+    # t5: t1 の旧台帳再処理は、t2 の過去台帳に隠れず有効受付 e2 との衝突 409 を返す。
+    monkeypatch.setattr(SystemClock, "now", lambda _clock: t5)
+    reprocessed = care.writer.post(
+        f"{_API}/stores/{care.store_a}/nsips-imports/{stale_ledger_id}/reprocess"
+    )
+    assert reprocessed.status_code == 409, reprocessed.text
+    assert _event_row(store_access_db, old_event_id).source_receipt_id is None
+    after_active = _event_row(store_access_db, active_event_id)
+    assert after_active.source_receipt_id == receipt_id
+    assert after_active.version == before_active.version
+    assert after_active.occurred_at == before_active.occurred_at

@@ -264,6 +264,7 @@ class CareEvent:
                 dispensed_medications=effective_medications,
                 source_content_hash=effective_hash,
                 nsips_receipt_version=receipt_version,
+                reopen_pending=False,
                 nsips_change_visible=True,
                 version=self.version + 1,
             )
