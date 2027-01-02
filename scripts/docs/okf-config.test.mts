@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { loadOkfConfig, parseOkfCliArgs } from "./docs-okf.mts";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
-const CONFIG_REL = ".agents/project/config/okf.config.json";
+const CONFIG_REL = "scripts/config/okf.config.json";
 
 function writeText(root: string, relPath: string, content: string): void {
   const fullPath = path.join(root, relPath);
@@ -137,7 +137,7 @@ test("TC-01: 独自の bundleDir (docs/sample) で OKF 6 スクリプトすべ�
     );
     writeText(
       root,
-      ".agents/project/config/sample-targets.json",
+      "scripts/config/sample-targets.json",
       JSON.stringify({
         areas: [
           {
@@ -173,7 +173,7 @@ test("TC-01: 独自の bundleDir (docs/sample) で OKF 6 スクリプトすべ�
         e2eExcludedSpecs: [],
         usecaseCatalogPath: "docs/sample-catalog.md",
         usecaseCatalogIntro: "入力源はサンプル E2E です。",
-        migrationTargetsPath: ".agents/project/config/sample-targets.json",
+        migrationTargetsPath: "scripts/config/sample-targets.json",
         migrationProgressPath: "docs/sample-progress.md",
       }),
     );
@@ -223,19 +223,14 @@ test("TC-02: okf.config.json の欠落・不正JSON・パストラバーサル�
 
     // 欠落
     for (const script of scripts) {
-      const res = runScript(script, [
-        "--root",
-        root,
-        "--config",
-        ".agents/project/config/missing.json",
-      ]);
+      const res = runScript(script, ["--root", root, "--config", "scripts/config/missing.json"]);
       assert.equal(res.status, 1, script);
       assert.ok(res.stderr.length > 0, script);
     }
 
     // 不正 JSON は loadOkfConfig でインプロセス検証する
-    writeText(root, ".agents/project/config/broken.json", "{ broken");
-    assert.throws(() => loadOkfConfig(root, ".agents/project/config/broken.json"), /JSON/);
+    writeText(root, "scripts/config/broken.json", "{ broken");
+    assert.throws(() => loadOkfConfig(root, "scripts/config/broken.json"), /JSON/);
 
     // bundleDir / rootIndexPath / targetDocs のパストラバーサル
     const badConfigs = [
@@ -248,7 +243,7 @@ test("TC-02: okf.config.json の欠落・不正JSON・パストラバーサル�
       },
     ];
     for (const [idx, cfg] of badConfigs.entries()) {
-      const rel = `.agents/project/config/bad-${idx}.json`;
+      const rel = `scripts/config/bad-${idx}.json`;
       writeText(root, rel, JSON.stringify(cfg));
       assert.throws(() => loadOkfConfig(root, rel), /リポジトリ外/, rel);
     }
@@ -268,7 +263,7 @@ test("TC-02: okf.config.json の欠落・不正JSON・パストラバーサル�
         },
       ];
       for (const [idx, cfg] of symConfigs.entries()) {
-        const rel = `.agents/project/config/sym-${idx}.json`;
+        const rel = `scripts/config/sym-${idx}.json`;
         writeText(root, rel, JSON.stringify(cfg));
         assert.throws(() => loadOkfConfig(root, rel), /シンボリックリンク/, rel);
       }
@@ -280,7 +275,7 @@ test("TC-02: okf.config.json の欠落・不正JSON・パストラバーサル�
       symlinkSync(outsideDir, path.join(root, "tests/e2e/ext"), linkType);
       writeText(
         root,
-        ".agents/project/config/sym-walk.json",
+        "scripts/config/sym-walk.json",
         JSON.stringify({
           bundleDir: "docs/sample",
           rootIndexPath: "docs/sample/index.md",
@@ -294,7 +289,7 @@ test("TC-02: okf.config.json の欠落・不正JSON・パストラバーサル�
         "--root",
         root,
         "--config",
-        ".agents/project/config/sym-walk.json",
+        "scripts/config/sym-walk.json",
       ]);
       assert.equal(manifestRes.status, 1);
       assert.ok(manifestRes.stderr.length > 0);
@@ -302,7 +297,7 @@ test("TC-02: okf.config.json の欠落・不正JSON・パストラバーサル�
         "--root",
         root,
         "--config",
-        ".agents/project/config/sym-walk.json",
+        "scripts/config/sym-walk.json",
       ]);
       assert.equal(e2eRes.status, 1);
       assert.ok(e2eRes.stderr.length > 0);
@@ -418,7 +413,7 @@ test("TC-03: docs/ 以外の bundleDir (handbook/domain) で OKF 6 スクリプ�
     );
     writeText(
       root,
-      ".agents/project/config/handbook-targets.json",
+      "scripts/config/handbook-targets.json",
       JSON.stringify({
         areas: [
           {
@@ -457,7 +452,7 @@ test("TC-03: docs/ 以外の bundleDir (handbook/domain) で OKF 6 スクリプ�
         e2eExcludedSpecs: [],
         usecaseCatalogPath: "handbook/usecase-catalog.md",
         usecaseCatalogIntro: "入力源はハンドブック E2E です。",
-        migrationTargetsPath: ".agents/project/config/handbook-targets.json",
+        migrationTargetsPath: "scripts/config/handbook-targets.json",
         migrationProgressPath: "handbook/okf-migration-progress.md",
       }),
     );
@@ -533,8 +528,8 @@ test("TC-04: OKF CLI 6 スクリプトの厳格引数検証・厳格設定検証
     }
 
     // ディレクトリ --config、非オブジェクト JSON、途中 ".."、不正 defaultRootFrontmatter / usecaseCatalogIntro を拒否
-    mkdirSync(path.join(root, ".agents/project/config/dir-cfg"), { recursive: true });
-    assert.throws(() => loadOkfConfig(root, ".agents/project/config/dir-cfg"), /通常ファイル/);
+    mkdirSync(path.join(root, "scripts/config/dir-cfg"), { recursive: true });
+    assert.throws(() => loadOkfConfig(root, "scripts/config/dir-cfg"), /通常ファイル/);
 
     const invalidConfigs: unknown[] = [
       [],
@@ -553,7 +548,7 @@ test("TC-04: OKF CLI 6 スクリプトの厳格引数検証・厳格設定検証
       },
     ];
     for (const [idx, badCfg] of invalidConfigs.entries()) {
-      const rel = `.agents/project/config/strict-${idx}.json`;
+      const rel = `scripts/config/strict-${idx}.json`;
       writeText(root, rel, JSON.stringify(badCfg));
       assert.throws(() => loadOkfConfig(root, rel), rel);
     }
@@ -570,7 +565,7 @@ test("TC-04: OKF CLI 6 スクリプトの厳格引数検証・厳格設定検証
     writeText(root, "packages/app/docs/ok.md", "# 問題なし\n");
     writeText(
       root,
-      ".agents/project/config/scan-dir.json",
+      "scripts/config/scan-dir.json",
       JSON.stringify({
         bundleDir: "packages/app/docs",
         rootIndexPath: "packages/app/docs/index.md",
@@ -584,7 +579,7 @@ test("TC-04: OKF CLI 6 スクリプトの厳格引数検証・厳格設定検証
       "--root",
       root,
       "--config",
-      ".agents/project/config/scan-dir.json",
+      "scripts/config/scan-dir.json",
     ]);
     assert.equal(scanOk.status, 0, scanOk.stderr);
 
@@ -594,16 +589,16 @@ test("TC-04: OKF CLI 6 スクリプトの厳格引数検証・厳格設定検証
       const linkType = process.platform === "win32" ? "junction" : "dir";
       mkdirSync(path.join(root, "e2e-sym"), { recursive: true });
       symlinkSync(outsideDir, path.join(root, "e2e-sym/ext"), linkType);
-      writeText(root, ".agents/project/config/targets-sym.json", JSON.stringify({ areas: [] }));
+      writeText(root, "scripts/config/targets-sym.json", JSON.stringify({ areas: [] }));
       writeText(
         root,
-        ".agents/project/config/progress-sym.json",
+        "scripts/config/progress-sym.json",
         JSON.stringify({
           bundleDir: "docs/sample",
           rootIndexPath: "docs/sample/index.md",
           targetDocs: [],
           e2eDir: "e2e-sym",
-          migrationTargetsPath: ".agents/project/config/targets-sym.json",
+          migrationTargetsPath: "scripts/config/targets-sym.json",
           migrationProgressPath: "docs/progress.md",
         }),
       );
@@ -611,7 +606,7 @@ test("TC-04: OKF CLI 6 スクリプトの厳格引数検証・厳格設定検証
         "--root",
         root,
         "--config",
-        ".agents/project/config/progress-sym.json",
+        "scripts/config/progress-sym.json",
         "--write",
       ]);
       assert.equal(progressRes.status, 1);

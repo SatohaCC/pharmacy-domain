@@ -1,6 +1,6 @@
 # ドキュメント保守
 
-リポジトリルートから実行する。仕様の正本と参照順は [docs/INDEX.md](../../../../docs/INDEX.md) と [docs/reference/manifest.yaml](../../../../docs/reference/manifest.yaml) に従う（設定: `.agents/project/config/okf.config.json` / `.agents/project/config/okf-migration-targets.json`、スクリプト所在: `scripts/docs/`・`scripts/shared/mask-code.mts`・`scripts/backend/check_glossary_sync.py`）。
+リポジトリルートから実行する。仕様の正本と参照順は [docs/INDEX.md](../../../../docs/INDEX.md) と [docs/reference/manifest.yaml](../../../../docs/reference/manifest.yaml) に従う（設定: `scripts/config/okf.config.json` / `scripts/config/okf-migration-targets.json`、スクリプト所在: `scripts/docs/`・`scripts/shared/mask-code.mts`・`scripts/backend/check_glossary_sync.py`）。
 
 | 作業 | 実行コマンド |
 | --- | --- |

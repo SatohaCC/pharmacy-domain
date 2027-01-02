@@ -39,9 +39,7 @@
     },
     {
       "area": "06-home-care",
-      "docs": [
-        "docs/pharmacy/06-home-care/home-care.md"
-      ],
+      "docs": ["docs/pharmacy/06-home-care/home-care.md"],
       "status": "確定"
     },
     {

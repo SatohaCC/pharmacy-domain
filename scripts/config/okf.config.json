@@ -127,18 +127,8 @@
     "docs/pharmacy/07-reimbursement-billing/glossary.md",
     "docs/pharmacy/08-inventory-retail/glossary.md"
   ],
-  "allowedTypes": [
-    "DomainModel",
-    "DomainContract",
-    "Workflow",
-    "Glossary",
-    "UseCase"
-  ],
-  "allowedStatuses": [
-    "stable",
-    "draft",
-    "deprecated"
-  ],
+  "allowedTypes": ["DomainModel", "DomainContract", "Workflow", "Glossary", "UseCase"],
+  "allowedStatuses": ["stable", "draft", "deprecated"],
   "strictScopeDir": "docs/pharmacy/01-organization",
   "excludedDocs": [
     "docs/pharmacy/01-organization/organization.md",
@@ -155,7 +145,11 @@
     "01-organization": [],
     "02-reference": [],
     "03-patient-coverage": ["02-reference"],
-    "05-pharmaceutical-care": ["01-organization", "03-patient-coverage", "04-prescription-dispensing"]
+    "05-pharmaceutical-care": [
+      "01-organization",
+      "03-patient-coverage",
+      "04-prescription-dispensing"
+    ]
   },
   "directionScopePrefix": "docs/pharmacy/",
   "dirTitles": {
@@ -182,12 +176,9 @@
   "referenceManifestPath": "docs/reference/manifest.yaml",
   "referenceDir": "docs/reference",
   "e2eDir": "frontend/e2e",
-  "e2eExcludedSpecs": [
-    "health.spec.ts",
-    "corporation-filters.spec.ts"
-  ],
+  "e2eExcludedSpecs": ["health.spec.ts", "corporation-filters.spec.ts"],
   "usecaseCatalogPath": "docs/usecase-catalog.md",
   "usecaseCatalogIntro": "入力源は [Playwright の E2E テスト](../frontend/e2e/) の対応ユースケース注記です。業務上の意図や禁止事項は各仕様を、一覧の生成方針は [Issue #584](https://github.com/SatohaCC/pharmacy-domain/issues/584) を参照してください。",
-  "migrationTargetsPath": ".agents/project/config/okf-migration-targets.json",
+  "migrationTargetsPath": "scripts/config/okf-migration-targets.json",
   "migrationProgressPath": "docs/okf-migration-progress.md"
 }

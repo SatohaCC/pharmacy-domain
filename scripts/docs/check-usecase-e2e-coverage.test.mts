@@ -42,7 +42,7 @@ function withRoot(run: (root: string) => void): void {
   try {
     writeFixture(
       root,
-      ".agents/project/config/okf.config.json",
+      "scripts/config/okf.config.json",
       JSON.stringify({
         bundleDir: "docs/pharmacy",
         rootIndexPath: "docs/pharmacy/index.md",
@@ -266,7 +266,7 @@ test("docs/ 以外の bundleDir でも通常・バッククォート付き参照
     const docMissing = "handbook/domain/01-core/use-cases/missing.md";
     writeFixture(
       root,
-      ".agents/project/config/okf.config.json",
+      "scripts/config/okf.config.json",
       JSON.stringify({
         bundleDir: "handbook/domain",
         rootIndexPath: "handbook/domain/index.md",
@@ -306,7 +306,7 @@ test("メタ文字入り・正規化前 bundleDir と URL 変種・バックス�
     const docMissing = "docs.v2/a+b/use-cases/missing.md";
     writeFixture(
       root,
-      ".agents/project/config/okf.config.json",
+      "scripts/config/okf.config.json",
       JSON.stringify({
         bundleDir: "./docs.v2/a+b/",
         rootIndexPath: "docs.v2/a+b/index.md",

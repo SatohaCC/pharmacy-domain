@@ -1,6 +1,6 @@
 # scripts カタログ
 
-`scripts/` 配下にある非テストファイルを記載する。テストファイル（`*.test.mts`）は `pnpm test:scripts` で自動実行されるため、本表では省略する。検査器や補助ファイルを追加・移動・削除するときは対応する行も更新する（`scripts/shared/scripts-catalog.test.mts` で 1 対 1 一致を検証する）。コマンドはリポジトリルートから実行する。OKF 文書生成・検査設定は `.agents/project/config/okf.config.json` / `.agents/project/config/okf-migration-targets.json`、手順は [dev-workflow](../skills/dev-workflow/SKILL.md) にある。
+`scripts/` 配下にある非テストファイルを記載する。テストファイル（`*.test.mts`）は `pnpm test:scripts` で自動実行されるため、本表では省略する。検査器や補助ファイルを追加・移動・削除するときは対応する行も更新する（`scripts/shared/scripts-catalog.test.mts` で 1 対 1 一致を検証する）。コマンドはリポジトリルートから実行する。OKF 文書生成・検査設定は `scripts/config/okf.config.json` / `scripts/config/okf-migration-targets.json`、手順は [dev-workflow](../skills/dev-workflow/SKILL.md) にある。
 
 `scripts/backend/` には Python・バックエンドの検査、開発、E2E 起動用のスクリプトを置く。`scripts/frontend/` にはフロントエンドの境界検査と、フロントエンドで使う API 型の生成を置く。`scripts/shared/` にはレーン横断の検査、ファイル整形、Git フック、共通ヘルパーを置く。`scripts/config/` にはスクリプト用の共有設定 JSON を置く。
 
@@ -41,6 +41,8 @@
 | [assertions.config.json](../../scripts/config/assertions.config.json) | `pnpm lint:backend / pnpm check:test-assertions` | 弱いアサーション検査の設定 | [参照](../verification.md) |
 | [dead-code.config.json](../../scripts/config/dead-code.config.json) | `pnpm lint:backend` | 未使用コード検査の設定 | [参照](../verification.md) |
 | [dependencies.config.json](../../scripts/config/dependencies.config.json) | `pnpm check:deps` | 依存検査の設定 | [参照](../verification.md) |
+| [okf-migration-targets.json](../../scripts/config/okf-migration-targets.json) | `pnpm gen:okf-migration-progress / pnpm check:okf-migration-progress` | OKF 移行進捗の登録一覧 | [参照](../../docs/INDEX.md) |
+| [okf.config.json](../../scripts/config/okf.config.json) | `pnpm check:docs / pnpm gen:docs-index` | OKF 文書生成・検査の設定 | [参照](../../docs/INDEX.md) |
 
 ## OKF 文書保守スクリプト（`scripts/docs/`）
 

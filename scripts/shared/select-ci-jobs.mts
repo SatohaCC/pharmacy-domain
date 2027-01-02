@@ -128,7 +128,7 @@ const NO_JOBS_IMPACT: CiJobImpact = {
   storybook: false,
 };
 
-/** 共有設定 JSON（.agents/project/config/*.json、scripts/config/*.json）のジョブ集合。 */
+/** 共有設定 JSON（scripts/config/*.json）のジョブ集合。 */
 const SHARED_CONFIG_IMPACT: CiJobImpact = {
   testScripts: true,
   testFrontend: true,
@@ -196,6 +196,8 @@ export const SCRIPT_CI_IMPACT_TABLE: Readonly<Record<string, CiJobImpact>> = {
   "scripts/config/boundaries.config.json": SHARED_CONFIG_IMPACT,
   "scripts/config/dead-code.config.json": SHARED_CONFIG_IMPACT,
   "scripts/config/dependencies.config.json": SHARED_CONFIG_IMPACT,
+  "scripts/config/okf-migration-targets.json": SHARED_CONFIG_IMPACT,
+  "scripts/config/okf.config.json": SHARED_CONFIG_IMPACT,
   "scripts/docs/check-docs-okf.mts": SCRIPTS_ONLY_IMPACT,
   "scripts/docs/check-docs.mts": SCRIPTS_ONLY_IMPACT,
   "scripts/docs/check-reference-manifest.mts": SCRIPTS_ONLY_IMPACT,
@@ -243,9 +245,6 @@ function classifyChangedPath(filePath: string): CiJobImpact | null {
     return ALL_JOBS_IMPACT;
   }
   // scripts/config/*.json は先行する scripts/ 分岐の表引きで処理する（未登録は全体実行へフォールバック）。
-  if (normalized.startsWith(".agents/project/config/") && normalized.endsWith(".json")) {
-    return SHARED_CONFIG_IMPACT;
-  }
   if (normalized.startsWith(".agents/")) {
     return NO_JOBS_IMPACT;
   }

@@ -17,6 +17,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import {
   canReusePrePushCache,
+  DOCS_CONFIG_FILES,
   isFrontendBiomeFile,
   isRuffPythonFile,
   isScriptsBiomeFile,
@@ -361,7 +362,12 @@ export function createStagedSnapshot(
       // index に無い検査ツール・設定は作業ツリーから補う（index の内容がある場合はそちらを優先する）。
       // OKF 設定は docs 検査の入力のため補わない（docs 専用スナップショットでも index だけに限定する）。
       if (existsSync(path.join(root, "scripts"))) {
-        copyTreeSkipExisting(dir, path.join(root, "scripts"), path.join(dir, "scripts"));
+        copyTreeSkipExisting(
+          dir,
+          path.join(root, "scripts"),
+          path.join(dir, "scripts"),
+          DOCS_CONFIG_FILES,
+        );
       }
       if (existsSync(path.join(root, "frontend", "config"))) {
         copyTreeSkipExisting(
@@ -450,14 +456,21 @@ export function copyBackendPythonContext(
 }
 
 /** 既存の宛先ファイルを上書きせずにツリーを複製する（ステージ済み側を優先する）。 */
-function copyTreeSkipExisting(root: string, sourceDir: string, destinationDir: string): void {
+function copyTreeSkipExisting(
+  root: string,
+  sourceDir: string,
+  destinationDir: string,
+  excludeRelPaths?: ReadonlySet<string>,
+): void {
   if (!ensureSnapshotDirectory(root, destinationDir)) return;
   for (const entry of readdirSync(sourceDir, { withFileTypes: true })) {
     const source = path.join(sourceDir, entry.name);
     const destination = path.join(destinationDir, entry.name);
     if (entry.isDirectory()) {
-      copyTreeSkipExisting(root, source, destination);
+      copyTreeSkipExisting(root, source, destination, excludeRelPaths);
     } else if (entry.isFile() && !lstatSync(destination, { throwIfNoEntry: false })) {
+      const rel = path.relative(root, destination).replaceAll("\\", "/");
+      if (excludeRelPaths?.has(rel)) continue;
       writeFileSync(destination, readFileSync(source));
     }
   }

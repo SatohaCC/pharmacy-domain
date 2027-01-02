@@ -254,14 +254,12 @@ test("pre-commitプランは削除のみの変更で内容ステップを計画�
 
 test("AC-03: pre-commitプランはOKF設定ファイルの変更のみでもdocs検査を含む", () => {
   assert.equal(
-    stepIds(planPreCommitSteps([".agents/project/config/okf.config.json"])).includes("docs"),
+    stepIds(planPreCommitSteps(["scripts/config/okf.config.json"])).includes("docs"),
     true,
     "okf.config.json の変更のみで docs ステップが計画されること",
   );
   assert.equal(
-    stepIds(planPreCommitSteps([".agents/project/config/okf-migration-targets.json"])).includes(
-      "docs",
-    ),
+    stepIds(planPreCommitSteps(["scripts/config/okf-migration-targets.json"])).includes("docs"),
     true,
     "okf-migration-targets.json の変更のみで docs ステップが計画されること",
   );
