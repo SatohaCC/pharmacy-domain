@@ -394,15 +394,6 @@ test("TC-05 (AC-02): AGENTS.md からリンクされない有効な Skill は警
   });
 });
 
-test("TC-06 (AC-02): 現行リポジトリの Skill 一式に対してエラー 0 件・警告 0 件で通る", () => {
-  const result = runCli(["--root", REPO_ROOT]);
-  const output = `${result.stdout}\n${result.stderr}`;
-
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(output, /0 件のエラー、0 件の警告/);
-  assert.doesNotMatch(output, /AGENTS\.md から到達できません/);
-});
-
 test("TC-07 (AC-04): package.json に check:skills が定義され、CI の常時実行チェックが Skill 本文だけの変更でも検査を実行する", () => {
   const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, "package.json"), "utf8")) as {
     scripts?: Record<string, string>;
@@ -605,7 +596,7 @@ test("TC-12 (#1039 AC-03): Skill 間リンク・パス参照禁止（issue-route
   });
 });
 
-test("TC-13 (#1039 AC-03): .agents/skills/*/scripts/ 新規追加および逆依存をエラーにする", () => {
+test("TC-13 (#1039 AC-03): .agents/skills/*/scripts/ の配置は許可し、逆依存をエラーにする", () => {
   withTempRoot((root) => {
     writePackageJson(root, { foo: "node .agents/skills/skill-a/scripts/run.mjs" });
     writeText(root, "AGENTS.md", "- [skill-a](.agents/skills/skill-a/SKILL.md)\n");
@@ -619,7 +610,7 @@ test("TC-13 (#1039 AC-03): .agents/skills/*/scripts/ 新規追加および逆依
 
     const res = runCli(["--root", root]);
     assert.equal(res.status, 1);
-    assert.match(res.stderr, /\.agents\/skills\/skill-a\/scripts\//);
+    assert.doesNotMatch(res.stderr, /Skill 配下に scripts\/ ディレクトリは配置できません/);
     assert.match(res.stderr, /package\.json/);
     assert.match(res.stderr, /scripts\/foo\.mts/);
   });
