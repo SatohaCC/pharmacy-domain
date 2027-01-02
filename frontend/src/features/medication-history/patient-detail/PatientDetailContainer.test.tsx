@@ -268,16 +268,20 @@ describe("患者詳細（PatientDetailContainer）", () => {
     const rightRegion = screen.getByRole("region", { name: "今回処方・薬歴確認" });
     const footerBar = screen.getByRole("tablist", { name: "患者詳細機能バー" });
 
-    // AC-02: 左プロフィールに 8 項目が表示される。
-    expect(within(profileRegion).getByText("山田 太郎")).toBeVisible();
-    expect(within(profileRegion).getByText("ヤマダ タロウ")).toBeVisible();
-    expect(within(profileRegion).getByText(/1990-01-15/)).toBeVisible();
-    expect(within(profileRegion).getByText(/37歳/)).toBeVisible();
-    expect(within(profileRegion).getByText("男性")).toBeVisible();
-    expect(within(profileRegion).getByText(/170\.5/)).toBeVisible();
-    expect(within(profileRegion).getByText(/65\.2/)).toBeVisible();
+    // AC-02: 上部見出しに基本情報、左列サマリーに臨床・連絡先情報が表示される。
+    expect(screen.getByRole("heading", { level: 1, name: "山田 太郎" })).toBeVisible();
+    expect(screen.getByText("ヤマダ タロウ")).toBeVisible();
+    expect(screen.getByText(/1990-01-15/)).toBeVisible();
+    expect(screen.getByText(/37歳/)).toBeVisible();
+    expect(screen.getByText("男性")).toBeVisible();
+    expect(screen.getByText(/170\.5cm/)).toBeVisible();
+    expect(screen.getByText(/65\.2kg/)).toBeVisible();
+    expect(within(profileRegion).getByRole("heading", { name: "サマリー" })).toBeVisible();
     expect(within(profileRegion).getByText("東京都千代田区1-1-1")).toBeVisible();
     expect(within(profileRegion).getByText("03-1111-2222")).toBeVisible();
+    expect(within(profileRegion).getByText("2027-01-15")).toBeVisible();
+    expect(within(profileRegion).getByText("ペニシリン")).toBeVisible();
+    expect(within(profileRegion).getByText("併用市販薬B")).toBeVisible();
 
     // AC-02: 禁止識別子（頭書き番号・保険記号番号・内部患者ID・レセコン患者番号）を画面に表示しない。
     expect(container.innerHTML).not.toMatch(/(?:patient|profile|insurance|external)-secret-/);
@@ -285,7 +289,7 @@ describe("患者詳細（PatientDetailContainer）", () => {
       expect(screen.queryByText(forbiddenLabel)).toBeNull();
     }
 
-    // AC-06: フッターには既存6機能＋処方監査＋残薬確認を表示する。
+    // AC-06: フッターには残薬確認を除く7機能を表示する。
     expect(
       within(footerBar)
         .getAllByRole("tab")
@@ -298,11 +302,11 @@ describe("患者詳細（PatientDetailContainer）", () => {
       "使用薬剤履歴",
       "検査値",
       "処方監査",
-      "残薬確認",
     ]);
+    expect(within(footerBar).queryByRole("tab", { name: "残薬確認" })).toBeNull();
 
     // AC-01: フッター選択で中央カラムが切り替わる。
-    expect(within(centerRegion).getByText("最新の服薬指導メモ")).toBeVisible();
+    expect(within(centerRegion).getByRole("heading", { name: "タイムライン" })).toBeVisible();
     expect(within(rightRegion).getByText("最新の服薬指導メモ")).toBeVisible();
 
     await user.click(within(footerBar).getByRole("tab", { name: "サマリー" }));
@@ -367,9 +371,7 @@ describe("患者詳細（PatientDetailContainer）", () => {
 
     // タイムラインから過去受付を選択すると画面全体と URL が連動し、警告バナーと戻るボタンが出る。
     const centerRegion = screen.getByRole("region", { name: "履歴表示" });
-    await user.click(
-      within(centerRegion).getByRole("button", { name: /過去の確定済み服薬指導メモ/ }),
-    );
+    await user.click(within(centerRegion).getByRole("button", { name: /処方箋受付.*確定/ }));
 
     // 受付切替中は前データを表示しないため、切替後の領域を取り直してから検証する。
     rightRegion = await screen.findByRole("region", { name: "今回処方・薬歴確認" });
@@ -945,7 +947,7 @@ describe("患者詳細（PatientDetailContainer）", () => {
     await act(async () => {
       releaseOtherPatient?.();
     });
-    expect(await screen.findByText("別人 花子")).toBeVisible();
+    expect(await screen.findByRole("heading", { level: 1, name: "別人 花子" })).toBeVisible();
     await waitFor(() => {
       expect(new URLSearchParams(window.location.search).get("receptionId")).toBe(
         OTHER_EVENT.public_ref,
@@ -1237,7 +1239,7 @@ describe("患者詳細（PatientDetailContainer）", () => {
       </QueryProvider>,
     );
 
-    expect(await screen.findByText("切替 患者")).toBeVisible();
+    expect(await screen.findByRole("heading", { level: 1, name: "切替 患者" })).toBeVisible();
     await waitFor(() => {
       expect(
         requestedPages.some((item) => item.ref === OTHER_PATIENT_REF && item.page === "1"),

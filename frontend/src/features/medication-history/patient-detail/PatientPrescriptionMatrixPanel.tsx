@@ -99,7 +99,10 @@ export function PatientPrescriptionMatrixPanel({
         <table {...stylex.props(styles.matrixTable)} aria-label="過去処方マトリクス">
           <thead>
             <tr>
-              <th {...stylex.props(styles.matrixHeaderCell)} scope="col">
+              <th
+                {...stylex.props(styles.matrixHeaderCell, styles.matrixDrugHeaderCell)}
+                scope="col"
+              >
                 薬剤名
               </th>
               {data.columns.map((column) => (

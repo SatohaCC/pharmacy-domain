@@ -162,6 +162,16 @@ class ClinicalProfileSnapshotView:
 
 
 @dataclass(frozen=True, slots=True)
+class EventLinkSummaryView:
+    """タイムライン・受付詳細に表示するリンク元イベントの要約（公開情報のみ）。"""
+
+    event_ref: str
+    occurred_at: datetime
+    event_type_name: str
+    relation_type: str
+
+
+@dataclass(frozen=True, slots=True)
 class EventView:
     id: str
     store_id: str
@@ -187,6 +197,7 @@ class EventView:
     clinical_profile_snapshot: ClinicalProfileSnapshotView | None = field(default=None, repr=False)
     effective_entries: dict[str, str] | None = field(default=None, repr=False)
     has_confirmed_revisions: bool = False
+    linked_sources: tuple[EventLinkSummaryView, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -428,6 +439,17 @@ class MedicationUsageHistoryItemView:
 
 
 @dataclass(frozen=True, slots=True)
+class MedicationUsageSummaryView:
+    """使用薬剤履歴の薬品・区分別サマリー（処方回数・初回処方日・最終処方日）。"""
+
+    medication_name: str
+    category: MedicationUsageCategoryLiteral
+    prescription_count: int
+    first_prescribed_date: date
+    last_prescribed_date: date
+
+
+@dataclass(frozen=True, slots=True)
 class MedicationUsageHistoryView:
     """使用薬剤履歴の集約応答（閲覧可能店舗横断・項目単位ページング）。"""
 
@@ -437,6 +459,7 @@ class MedicationUsageHistoryView:
     page: int
     page_size: int
     has_next: bool
+    summaries: tuple[MedicationUsageSummaryView, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

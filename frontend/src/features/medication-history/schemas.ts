@@ -96,6 +96,15 @@ export const drugMatchCategorySchema = z.enum([
 ]);
 export type DrugMatchCategory = z.infer<typeof drugMatchCategorySchema>;
 
+const eventLinkSummarySchema = defineOpenApiSchema<"EventLinkSummaryView">()(
+  z.object({
+    event_ref: z.string(),
+    occurred_at: z.string(),
+    event_type_name: z.string(),
+    relation_type: z.string(),
+  }),
+);
+
 export const careEventSchema = defineOpenApiSchema<"EventView">()(
   z.object({
     id: z.string().min(1),
@@ -122,6 +131,7 @@ export const careEventSchema = defineOpenApiSchema<"EventView">()(
     clinical_profile_snapshot: clinicalProfileSnapshotSchema.nullable().optional(),
     effective_entries: entriesSchema.nullable().optional(),
     has_confirmed_revisions: z.boolean().optional(),
+    linked_sources: z.array(eventLinkSummarySchema).optional(),
   }),
 );
 export type CareEvent = z.infer<typeof careEventSchema>;
@@ -485,6 +495,16 @@ const medicationUsageHistoryItemSchema = defineOpenApiSchema<"MedicationUsageHis
 );
 export type MedicationUsageHistoryItem = z.infer<typeof medicationUsageHistoryItemSchema>;
 
+const medicationUsageSummarySchema = defineOpenApiSchema<"MedicationUsageSummaryView">()(
+  z.object({
+    medication_name: z.string(),
+    category: medicationUsageCategorySchema,
+    prescription_count: z.number().int().nonnegative(),
+    first_prescribed_date: z.string(),
+    last_prescribed_date: z.string(),
+  }),
+);
+
 export const medicationUsageHistorySchema = defineOpenApiSchema<"MedicationUsageHistoryView">()(
   z.object({
     patient_ref: z.string(),
@@ -493,6 +513,7 @@ export const medicationUsageHistorySchema = defineOpenApiSchema<"MedicationUsage
     page: z.number().int().positive(),
     page_size: z.number().int().min(1).max(50),
     has_next: z.boolean(),
+    summaries: z.array(medicationUsageSummarySchema).optional(),
   }),
 );
 export type MedicationUsageHistory = z.infer<typeof medicationUsageHistorySchema>;
@@ -581,37 +602,6 @@ export const prescriptionAuditListSchema = defineOpenApiSchema<"PrescriptionAudi
 );
 export type PrescriptionAuditList = z.infer<typeof prescriptionAuditListSchema>;
 
-export const remainingMedicationItemSchema = defineOpenApiSchema<"RemainingMedicationItemView">()(
-  z.object({
-    id: z.string().min(1),
-    reception_ref: z.string().min(1),
-    reception_at: z.string(),
-    store_id: z.string().min(1),
-    store_name: z.string(),
-    confirmed: z.boolean(),
-    has_remaining: z.boolean().nullable(),
-    remaining_quantity: z.string().nullable(),
-    reason: z.string().nullable(),
-    next_confirmation_plan: z.string().nullable(),
-    recorded_at: z.string(),
-  }),
-);
-export type RemainingMedicationItem = z.infer<typeof remainingMedicationItemSchema>;
-
-export const remainingMedicationListSchema = defineOpenApiSchema<"RemainingMedicationListView">()(
-  z.object({
-    patient_ref: z.string(),
-    items: z.array(remainingMedicationItemSchema),
-    total_count: z.number().int().nonnegative(),
-    page: z.number().int().positive(),
-    page_size: z.number().int().min(1).max(50),
-    has_next: z.boolean(),
-  }),
-);
-export type RemainingMedicationList = z.infer<typeof remainingMedicationListSchema>;
-
-export type RegisterRemainingMedicationInput =
-  components["schemas"]["RegisterRemainingMedicationRequest"];
 export type RegisterPrescriptionAuditInput =
   components["schemas"]["RegisterPrescriptionAuditRequest"];
 export type RecordPrescriptionInquiryInput = components["schemas"]["PrescriptionInquiryRequest"];

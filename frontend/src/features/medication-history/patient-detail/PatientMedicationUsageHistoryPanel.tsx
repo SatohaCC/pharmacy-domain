@@ -101,32 +101,79 @@ export function PatientMedicationUsageHistoryPanel({
     return { item, key: `${base}:${occurrence}` };
   });
 
+  const summaries = data.summaries ?? [];
+
   return (
     <>
       <h2 {...stylex.props(styles.panelTitle)}>使用薬剤履歴</h2>
+      {summaries.length > 0 && (
+        <section aria-labelledby="usage-summary-heading">
+          <h3 id="usage-summary-heading" {...stylex.props(styles.panelTitle)}>
+            薬品別サマリー
+          </h3>
+          <div {...stylex.props(styles.matrixScroller)}>
+            <table {...stylex.props(styles.dataTable)} aria-label="薬品別サマリー">
+              <thead>
+                <tr>
+                  <th {...stylex.props(styles.dataTableHeaderCell)} scope="col">
+                    区分
+                  </th>
+                  <th {...stylex.props(styles.dataTableHeaderCell)} scope="col">
+                    薬剤名
+                  </th>
+                  <th {...stylex.props(styles.dataTableHeaderCell)} scope="col">
+                    処方回数
+                  </th>
+                  <th {...stylex.props(styles.dataTableHeaderCell)} scope="col">
+                    初回処方日
+                  </th>
+                  <th {...stylex.props(styles.dataTableHeaderCell)} scope="col">
+                    最終処方日
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {summaries.map((summary) => (
+                  <tr key={`${summary.category}:${summary.medication_name}`}>
+                    <td {...stylex.props(styles.dataTableCell)}>
+                      {CATEGORY_LABELS[summary.category]}
+                    </td>
+                    <td {...stylex.props(styles.dataTableCell)}>
+                      <span {...stylex.props(styles.plainText)}>{summary.medication_name}</span>
+                    </td>
+                    <td {...stylex.props(styles.dataTableCell)}>{summary.prescription_count}回</td>
+                    <td {...stylex.props(styles.dataTableCell)}>{summary.first_prescribed_date}</td>
+                    <td {...stylex.props(styles.dataTableCell)}>{summary.last_prescribed_date}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
       <p {...stylex.props(styles.mutedText)}>
         全{data.total_count}件中 {data.items.length}件を表示しています。
       </p>
       <div {...stylex.props(styles.matrixScroller)}>
-        <table {...stylex.props(styles.matrixTable)} aria-label="使用薬剤履歴">
+        <table {...stylex.props(styles.dataTable)} aria-label="使用薬剤履歴">
           <thead>
             <tr>
-              <th {...stylex.props(styles.matrixHeaderCell)} scope="col">
+              <th {...stylex.props(styles.dataTableHeaderCell)} scope="col">
                 記録日
               </th>
-              <th {...stylex.props(styles.matrixHeaderCell)} scope="col">
+              <th {...stylex.props(styles.dataTableHeaderCell)} scope="col">
                 区分
               </th>
-              <th {...stylex.props(styles.matrixHeaderCell)} scope="col">
+              <th {...stylex.props(styles.dataTableHeaderCell)} scope="col">
                 薬剤名
               </th>
-              <th {...stylex.props(styles.matrixHeaderCell)} scope="col">
+              <th {...stylex.props(styles.dataTableHeaderCell)} scope="col">
                 用法・用量
               </th>
-              <th {...stylex.props(styles.matrixHeaderCell)} scope="col">
+              <th {...stylex.props(styles.dataTableHeaderCell)} scope="col">
                 服用期間
               </th>
-              <th {...stylex.props(styles.matrixHeaderCell)} scope="col">
+              <th {...stylex.props(styles.dataTableHeaderCell)} scope="col">
                 記録元店舗名
               </th>
             </tr>
@@ -134,14 +181,14 @@ export function PatientMedicationUsageHistoryPanel({
           <tbody>
             {rows.map(({ item, key }) => (
               <tr key={key}>
-                <td {...stylex.props(styles.matrixCell)}>{item.recorded_date}</td>
-                <td {...stylex.props(styles.matrixCell)}>{CATEGORY_LABELS[item.category]}</td>
-                <td {...stylex.props(styles.matrixCell)}>
+                <td {...stylex.props(styles.dataTableCell)}>{item.recorded_date}</td>
+                <td {...stylex.props(styles.dataTableCell)}>{CATEGORY_LABELS[item.category]}</td>
+                <td {...stylex.props(styles.dataTableCell)}>
                   <span {...stylex.props(styles.plainText)}>{item.medication_name}</span>
                 </td>
-                <td {...stylex.props(styles.matrixCell)}>{dosageText(item)}</td>
-                <td {...stylex.props(styles.matrixCell)}>{item.days}</td>
-                <td {...stylex.props(styles.matrixCell)}>{item.store_name}</td>
+                <td {...stylex.props(styles.dataTableCell)}>{dosageText(item)}</td>
+                <td {...stylex.props(styles.dataTableCell)}>{item.days}</td>
+                <td {...stylex.props(styles.dataTableCell)}>{item.store_name}</td>
               </tr>
             ))}
           </tbody>

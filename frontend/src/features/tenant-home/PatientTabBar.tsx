@@ -9,14 +9,12 @@ import {
   extractPathnameFromHref,
   hasDraftChanges,
   isPlainPrimaryClick,
-  MAX_PATIENT_DETAIL_TABS,
   type PatientDetailTabSession,
 } from "./patientTabs";
 
 export interface PatientTabBarProps {
   tabs: readonly PatientDetailTabSession[];
   activePatientRef: string | null;
-  listStoreId: string | null;
   isSavingTabs: boolean;
   onCloseTab: (patientRef: string) => void;
   onNavigate?: (pathname: string) => void;
@@ -29,7 +27,6 @@ export interface PatientTabBarProps {
 export function PatientTabBar({
   tabs,
   activePatientRef,
-  listStoreId,
   isSavingTabs,
   onCloseTab,
   onNavigate,
@@ -37,24 +34,9 @@ export function PatientTabBar({
   if (tabs.length === 0) {
     return null;
   }
-  const fallbackStoreId = listStoreId ?? tabs[0]?.storeId ?? null;
-  const listHref = fallbackStoreId
-    ? `/tenant/patients?storeId=${encodeURIComponent(fallbackStoreId)}`
-    : "/tenant/patients";
 
   return (
     <nav aria-label="患者詳細タブ" {...stylex.props(s.nav)}>
-      <Link
-        href={listHref}
-        onClick={(event) => {
-          if (isPlainPrimaryClick(event)) {
-            onNavigate?.(extractPathnameFromHref(listHref));
-          }
-        }}
-        {...stylex.props(s.listLink)}
-      >
-        患者一覧
-      </Link>
       <ul {...stylex.props(s.tabsList)}>
         {tabs.map((tab) => {
           const isActive = tab.patientRef === activePatientRef;
@@ -92,9 +74,6 @@ export function PatientTabBar({
           );
         })}
       </ul>
-      <span {...stylex.props(s.counter)}>
-        開いている患者: {tabs.length}/{MAX_PATIENT_DETAIL_TABS}
-      </span>
     </nav>
   );
 }

@@ -1127,3 +1127,68 @@ def test_footer_settings_accepts_five_items_including_medication_usage_history(
     assert personal_saved.status_code == 200, personal_saved.text
     assert personal_saved.json()["footer_display"] == five_items
     assert s.pharmacist.put(personal_url, json={"footer_display": six_items}).status_code == 422
+
+
+def test_usage_history_returns_medication_summaries_with_count_and_first_last_dates(
+    detail_scenario: PatientDetailScenario,
+) -> None:
+    """薬品・区分ごとの処方回数（受付単位）・初回処方日・最終処方日を返す。"""
+    s = detail_scenario
+    patient_id = "p-usage-summary"
+    patient_ref = "pat_828000000099"
+    _insert_detail_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id=patient_id,
+        public_ref=patient_ref,
+        full_name="サマリー 太郎",
+        full_name_kana="サマリー タロウ",
+    )
+    _insert_usage_event(
+        s.db_path,
+        event_id="ev-sum-01",
+        public_ref="cev_828sum000001",
+        tenant_id="corp-a",
+        patient_id=patient_id,
+        store_id=s.store_a,
+        created_by=s.pharmacist_id,
+        occurred_at="2026-12-05T10:00:00+09:00",
+        confirmed_at="2026-12-05T10:10:00+09:00",
+        dispensed_medications=[_med(brand_name="アムロジピン錠5mg", days="14日")],
+    )
+    _insert_usage_event(
+        s.db_path,
+        event_id="ev-sum-02",
+        public_ref="cev_828sum000002",
+        tenant_id="corp-a",
+        patient_id=patient_id,
+        store_id=s.store_a,
+        created_by=s.pharmacist_id,
+        occurred_at="2026-12-20T10:00:00+09:00",
+        confirmed_at="2026-12-20T10:10:00+09:00",
+        dispensed_medications=[
+            _med(brand_name="アムロジピン錠5mg", days="30日"),
+            _med(brand_name="  アムロジピン錠５ｍｇ ", days="7日"),
+            _med(brand_name="単回薬B", days="5日"),
+        ],
+    )
+
+    res = _get_usage_history(s.pharmacist, s.store_a, patient_ref)
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["summaries"] == [
+        {
+            "medication_name": "アムロジピン錠5mg",
+            "category": "dispensed",
+            "prescription_count": 2,
+            "first_prescribed_date": "2026-12-05",
+            "last_prescribed_date": "2026-12-20",
+        },
+        {
+            "medication_name": "単回薬B",
+            "category": "dispensed",
+            "prescription_count": 1,
+            "first_prescribed_date": "2026-12-20",
+            "last_prescribed_date": "2026-12-20",
+        },
+    ]

@@ -15512,6 +15512,12 @@ export interface components {
       source_event_id: string;
       target_event_id: string;
     };
+    EventLinkSummaryView: {
+      event_ref: string;
+      event_type_name: string;
+      occurred_at: string;
+      relation_type: string;
+    };
     EventLinkView: {
       id: string;
       registered_at: string;
@@ -15558,6 +15564,7 @@ export interface components {
       has_confirmed_revisions?: boolean;
       id: string;
       is_future_scheduled?: boolean;
+      linked_sources?: Array<components["schemas"]["EventLinkSummaryView"]>;
       nsips_change_visible?: boolean;
       nsips_receipt_version?: number | null;
       occurred_at: string;
@@ -15891,9 +15898,17 @@ export interface components {
       page: number;
       page_size: number;
       patient_ref: string;
+      summaries?: Array<components["schemas"]["MedicationUsageSummaryView"]>;
       total_count: number;
     };
     MedicationUsageSourceLiteral: "dispensed" | "profile_snapshot" | "note";
+    MedicationUsageSummaryView: {
+      category: components["schemas"]["MedicationUsageCategoryLiteral"];
+      first_prescribed_date: string;
+      last_prescribed_date: string;
+      medication_name: string;
+      prescription_count: number;
+    };
     MissingFamilyPharmacistPersonRequirementLiteral: "weekly_hours" | "store_tenure" | "pharmacy_experience" | "certified_pharmacist" | "community_activity";
     MissingFamilyPharmacistStoreRequirementLiteral: "full_time_average_tenure" | "managing_pharmacist_tenure";
     NarcoticsRetailLicenseCheck: {

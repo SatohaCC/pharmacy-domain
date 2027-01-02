@@ -264,29 +264,29 @@ export function PatientLabResultsPanel({
             全{data.total_count}件中 {data.items.length}件を表示しています。
           </p>
           <div {...stylex.props(styles.matrixScroller)}>
-            <table {...stylex.props(styles.matrixTable)} aria-label="検査値">
+            <table {...stylex.props(styles.dataTable)} aria-label="検査値">
               <thead>
                 <tr>
-                  <th {...stylex.props(styles.matrixHeaderCell)} scope="col">
+                  <th {...stylex.props(styles.dataTableHeaderCell)} scope="col">
                     検査日
                   </th>
-                  <th {...stylex.props(styles.matrixHeaderCell)} scope="col">
+                  <th {...stylex.props(styles.dataTableHeaderCell)} scope="col">
                     検査項目
                   </th>
-                  <th {...stylex.props(styles.matrixHeaderCell)} scope="col">
+                  <th {...stylex.props(styles.dataTableHeaderCell)} scope="col">
                     測定値
                   </th>
-                  <th {...stylex.props(styles.matrixHeaderCell)} scope="col">
+                  <th {...stylex.props(styles.dataTableHeaderCell)} scope="col">
                     単位
                   </th>
-                  <th {...stylex.props(styles.matrixHeaderCell)} scope="col">
+                  <th {...stylex.props(styles.dataTableHeaderCell)} scope="col">
                     出典
                   </th>
-                  <th {...stylex.props(styles.matrixHeaderCell)} scope="col">
+                  <th {...stylex.props(styles.dataTableHeaderCell)} scope="col">
                     記録元店舗名
                   </th>
                   {writable && (
-                    <th {...stylex.props(styles.matrixHeaderCell)} scope="col">
+                    <th {...stylex.props(styles.dataTableHeaderCell)} scope="col">
                       操作
                     </th>
                   )}
@@ -295,16 +295,16 @@ export function PatientLabResultsPanel({
               <tbody>
                 {data.items.map((item) => (
                   <tr key={`${item.series_id}:${item.id}`}>
-                    <td {...stylex.props(styles.matrixCell)}>{item.measured_on}</td>
-                    <td {...stylex.props(styles.matrixCell)}>
+                    <td {...stylex.props(styles.dataTableCell)}>{item.measured_on}</td>
+                    <td {...stylex.props(styles.dataTableCell)}>
                       <span {...stylex.props(styles.plainText)}>{item.item_name}</span>
                     </td>
-                    <td {...stylex.props(styles.matrixCell)}>{item.measured_value}</td>
-                    <td {...stylex.props(styles.matrixCell)}>{item.unit}</td>
-                    <td {...stylex.props(styles.matrixCell)}>{item.source}</td>
-                    <td {...stylex.props(styles.matrixCell)}>{item.store_name}</td>
+                    <td {...stylex.props(styles.dataTableCell)}>{item.measured_value}</td>
+                    <td {...stylex.props(styles.dataTableCell)}>{item.unit}</td>
+                    <td {...stylex.props(styles.dataTableCell)}>{item.source}</td>
+                    <td {...stylex.props(styles.dataTableCell)}>{item.store_name}</td>
                     {writable && (
-                      <td {...stylex.props(styles.matrixCell)}>
+                      <td {...stylex.props(styles.dataTableCell)}>
                         {item.store_id === storeId && (
                           <Button variant="text" onClick={() => openCorrection(item)}>
                             訂正

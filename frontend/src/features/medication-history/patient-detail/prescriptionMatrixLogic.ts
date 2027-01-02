@@ -20,12 +20,10 @@ export type PrescriptionCellDisplay =
   | { kind: "unchanged"; text: string }
   | { kind: "changed"; previousText: string; currentText: string };
 
-/** セルの用量・1回量・回数・日数の非空項目を半角スペース区切りで結合した表示文字列を返す。 */
+/** セルの1回量を返す（dosage とグループ見出しと重複する frequency_per_day / days は表示しない）。 */
 export function formatPrescriptionCellValue(cell: PrescriptionMatrixCellValue | null): string {
   if (cell === null) return "";
-  return [cell.dosage, cell.dose_per_time, cell.frequency_per_day, cell.days]
-    .filter((value) => value.trim().length > 0)
-    .join(" ");
+  return cell.dose_per_time.trim();
 }
 
 /** セルの直前回値と比較して空・通常・変更バッジの表示種別を判定する。 */

@@ -371,7 +371,7 @@ describe("TenantHome / TenantStoreList / TenantStoreDetail", () => {
 
     expect(await screen.findByRole("heading", { name: "法人ホーム" })).toBeVisible();
     await user.click(
-      within(screen.getByRole("region", { name: "よく使う機能" })).getByRole("button", {
+      within(screen.getByRole("banner")).getByRole("button", {
         name: "ログアウト",
       }),
     );

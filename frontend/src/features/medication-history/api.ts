@@ -56,11 +56,6 @@ import {
   type RegisterLabResultInput,
   type RegisterPatientInput,
   type RegisterPrescriptionAuditInput,
-  type RegisterRemainingMedicationInput,
-  type RemainingMedicationItem,
-  type RemainingMedicationList,
-  remainingMedicationItemSchema,
-  remainingMedicationListSchema,
   revisionSchema,
   type TextSearchResult,
   textSearchResultSchema,
@@ -499,36 +494,6 @@ export function registerPatientPrescriptionAudit(
     params: { store_id: storeId, patient_ref: patientRef },
     body: input,
     parse: (data: unknown) => parseZodResponse(prescriptionAuditItemSchema, data),
-  });
-}
-
-/** 残薬確認履歴（閲覧権限のある店舗横断・1ページ最大50件）を取得する。 */
-export function fetchPatientRemainingMedications(
-  storeId: string,
-  patientRef: string,
-  params: { page?: number; page_size?: number },
-  signal?: AbortSignal,
-): Promise<RemainingMedicationList> {
-  return authApiRequest(`${BASE}/stores/{store_id}/patients/{patient_ref}/remaining-medications`, {
-    method: "get",
-    params: { store_id: storeId, patient_ref: patientRef },
-    query: { page: params.page, page_size: params.page_size },
-    signal,
-    parse: (data: unknown) => parseZodResponse(remainingMedicationListSchema, data),
-  });
-}
-
-/** 受付に対する残薬確認を新規登録する（記載権限必須・未来受付422・同一受付重複409）。 */
-export function registerPatientRemainingMedication(
-  storeId: string,
-  patientRef: string,
-  input: RegisterRemainingMedicationInput,
-): Promise<RemainingMedicationItem> {
-  return authApiRequest(`${BASE}/stores/{store_id}/patients/{patient_ref}/remaining-medications`, {
-    method: "post",
-    params: { store_id: storeId, patient_ref: patientRef },
-    body: input,
-    parse: (data: unknown) => parseZodResponse(remainingMedicationItemSchema, data),
   });
 }
 
