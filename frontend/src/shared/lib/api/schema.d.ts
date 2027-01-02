@@ -5927,13 +5927,13 @@ export interface paths {
       };
       requestBody: {
         content: {
-          "application/json": components["schemas"]["ReceptionImportRequest"];
+          "application/json": components["schemas"]["NsipsIngestRequest"];
         };
       };
       responses: {
-        200: {
+        201: {
           content: {
-            "application/json": components["schemas"]["EventVersion"];
+            "application/json": components["schemas"]["NsipsIngestResponse"];
           };
         };
         401: {
@@ -15936,6 +15936,15 @@ export interface components {
       submitted_at?: string | null;
       withdrawn_at?: string | null;
     };
+    NsipsBillingPointRequest: {
+      category: "base" | "addition";
+      code: string;
+      name: string;
+      points: number;
+    };
+    NsipsBillingRequest: {
+      points: Array<components["schemas"]["NsipsBillingPointRequest"]>;
+    };
     NsipsChangeRequest: {
       base_version: number;
       receipt_version: number;
@@ -15951,6 +15960,29 @@ export interface components {
       public_ref: string;
       receipt_id: string;
       version: number;
+    };
+    NsipsDrugRequest: {
+      days_supply: number;
+      dosage: string;
+      dosage_quantity?: number | null;
+      dosage_unit?: string;
+      drug_code: string;
+      drug_code_type?: string;
+      drug_name: string;
+      info_category?: string;
+      is_potency?: boolean;
+      single_daily_dose_count?: number | null;
+      single_dose_amount?: number | null;
+      supplements?: Array<components["schemas"]["NsipsDrugSupplementRequest"]>;
+      uneven_dose_pattern_code?: string;
+      uneven_doses?: Array<number | null>;
+      unit_conversion_factor?: number | null;
+      yj_code?: string;
+    };
+    NsipsDrugSupplementRequest: {
+      category_code: string;
+      supplementary_usage_code?: string;
+      text: string;
     };
     NsipsImportFileView: {
       failure_reason: string | null;
@@ -15969,11 +16001,77 @@ export interface components {
       target_event_ids: Array<string>;
     };
     NsipsImportStatusLiteral: "pending" | "applied" | "failed";
+    NsipsIngestRequest: {
+      billing?: components["schemas"]["NsipsBillingRequest"] | null;
+      file_name: string;
+      patient?: components["schemas"]["NsipsPatientRequest"] | null;
+      prescription?: components["schemas"]["NsipsPrescriptionRequest"] | null;
+    };
+    NsipsIngestResponse: {
+      already_applied?: boolean;
+      error_text?: string;
+      file_id: string;
+      medication_history_entry_id?: string | null;
+      operation: components["schemas"]["NsipsOperationLiteral"];
+      patient_id?: string | null;
+      reception_id?: string | null;
+      status: components["schemas"]["NsipsImportStatusLiteral"];
+    };
+    NsipsNarcoticInfoRequest: {
+      license_number: string;
+      patient_address: string;
+      patient_phone: string;
+    };
     NsipsOperationLiteral: "create" | "update" | "delete";
+    NsipsPatientRequest: {
+      address: string;
+      date_of_birth: string;
+      insurance_number: string;
+      insurance_symbol: string;
+      kana: string;
+      local_patient_number?: string;
+      name: string;
+      sex: "male" | "female" | "unknown";
+    };
     NsipsPolicy: "reopen" | "keep_completed";
+    NsipsPrescriptionRequest: {
+      department_name: string;
+      dispensing_date: string;
+      expiration_date?: string | null;
+      institution_name: string;
+      narcotic_info?: components["schemas"]["NsipsNarcoticInfoRequest"] | null;
+      prescriber_name: string;
+      prescription_date: string;
+      refill_total_uses?: number | null;
+      remaining_medication_check_code?: string;
+      remarks?: Array<components["schemas"]["NsipsRemarkRequest"]>;
+      rp_groups: Array<components["schemas"]["NsipsRpGroupRequest"]>;
+    };
     NsipsRecompleteRequest: {
       base_version: number;
       receipt_version: number;
+    };
+    NsipsRemarkRequest: {
+      remark_type_code?: string;
+      sequence_number: number;
+      text: string;
+    };
+    NsipsRpGroupRequest: {
+      daily_frequency?: number | null;
+      dispensing_quantity: number;
+      dosage_form_code: string;
+      dosage_form_name?: string;
+      drugs: Array<components["schemas"]["NsipsDrugRequest"]>;
+      rp_number: number;
+      usage_code?: string;
+      usage_name: string;
+      usage_supplements?: Array<components["schemas"]["NsipsRpUsageSupplementRequest"]>;
+    };
+    NsipsRpUsageSupplementRequest: {
+      body_site_code?: string;
+      category_code: string;
+      supplementary_usage_code?: string;
+      text: string;
     };
     NsipsStateView: {
       change_visible: boolean;
@@ -16353,11 +16451,6 @@ export interface components {
       recorded_by: string | null;
       valid_from: string;
       valid_to: string | null;
-    };
-    ReceptionImportRequest: {
-      file_name?: string | null;
-      patient_id: string;
-      payload: string;
     };
     RecordFacilityLicense: {
       data: components["schemas"]["FacilityLicenseRequest"];

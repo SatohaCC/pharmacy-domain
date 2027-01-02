@@ -184,9 +184,40 @@ test("確定後に追記・訂正しても原記載が残り履歴として参�
   await test.step("架空NSIPS受付を取り込み、下書きを再表示する", async () => {
     await page.getByRole("textbox", { name: "架空のNSIPS受付データ" }).fill(
       JSON.stringify({
-        format: "pharmacy-demo-nsips/v1",
-        receiptId: "demo-001",
-        receivedAt: "2026-01-02T10:00:00+09:00",
+        file_name: "A_20260102-0001.json",
+        patient: {
+          insurance_symbol: "1234",
+          insurance_number: "567890",
+          name: "検証 患者",
+          kana: "ケンショウ カンジャ",
+          date_of_birth: "1990-01-01",
+          sex: "female",
+          address: "東京都千代田区千代田1-1",
+        },
+        prescription: {
+          institution_name: "サンプル内科クリニック",
+          department_name: "内科",
+          prescriber_name: "佐藤 花子",
+          prescription_date: "2026-01-02",
+          dispensing_date: "2026-01-02",
+          rp_groups: [
+            {
+              rp_number: 1,
+              dosage_form_code: "1",
+              usage_name: "1日3回 毎食後",
+              dispensing_quantity: 14,
+              drugs: [
+                {
+                  drug_code: "620000001",
+                  drug_name: "アムロジピン錠5mg",
+                  dosage: "1錠",
+                  days_supply: 14,
+                },
+              ],
+            },
+          ],
+        },
+        billing: { points: [] },
       }),
     );
     await page.getByRole("button", { name: "架空の受付を取り込む" }).click();
@@ -904,13 +935,44 @@ test("患者氏名検索と患者選択方式の架空NSIPS取込で内部患者
     ).toBeVisible();
     expect(await page.locator("main").innerHTML()).not.toContain(targetPatientId);
 
-    // 選択患者へ patientId 省略の架空 NSIPS を取り込める
+    // 新構造 JSON の架空 NSIPS を取り込める
     const nsipsField = page.getByRole("textbox", { name: "架空のNSIPS受付データ" });
     await nsipsField.fill(
       JSON.stringify({
-        format: "pharmacy-demo-nsips/v1",
-        receiptId: "demo-omit-e2e-01",
-        receivedAt: "2026-06-11T10:00:00+09:00",
+        file_name: "A_20260611-0001.json",
+        patient: {
+          insurance_symbol: "1234",
+          insurance_number: "999001",
+          name: "検証 太郎",
+          kana: "ケンショウ タロウ",
+          date_of_birth: "1990-01-01",
+          sex: "male",
+          address: "東京都千代田区千代田1-1",
+        },
+        prescription: {
+          institution_name: "サンプル内科クリニック",
+          department_name: "内科",
+          prescriber_name: "佐藤 花子",
+          prescription_date: "2026-06-11",
+          dispensing_date: "2026-06-11",
+          rp_groups: [
+            {
+              rp_number: 1,
+              dosage_form_code: "1",
+              usage_name: "1日3回 毎食後",
+              dispensing_quantity: 14,
+              drugs: [
+                {
+                  drug_code: "620000001",
+                  drug_name: "アムロジピン錠5mg",
+                  dosage: "1錠",
+                  days_supply: 14,
+                },
+              ],
+            },
+          ],
+        },
+        billing: { points: [] },
       }),
     );
     await page.getByRole("button", { name: "架空の受付を取り込む" }).click();
@@ -919,7 +981,7 @@ test("患者氏名検索と患者選択方式の架空NSIPS取込で内部患者
       "true",
     );
 
-    // 不一致 patientId の架空 NSIPS は拒否される
+    // 旧 demo v1 JSON はスキーマ違反（422）として拒否される
     await nsipsField.fill(
       JSON.stringify({
         format: "pharmacy-demo-nsips/v1",

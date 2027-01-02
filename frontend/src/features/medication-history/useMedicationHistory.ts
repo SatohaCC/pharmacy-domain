@@ -43,6 +43,8 @@ import type {
   CorrectLabResultInput,
   CreatePatientEventInput,
   DailyProgressFilter,
+  NsipsIngestInput,
+  NsipsIngestResponse,
   PatientListInput,
   PatientSearchSexFilter,
   RecordPrescriptionInquiryInput,
@@ -342,19 +344,12 @@ export function useDrugSearch(
   });
 }
 
-export function useImportReception(onSuccess: (eventId: string, patientId: string) => void) {
+export function useImportReception(onSuccess: (response: NsipsIngestResponse) => void) {
   return useAppMutation({
-    mutationFn: ({
-      storeId,
-      patientId,
-      payload,
-    }: {
-      storeId: string;
-      patientId: string;
-      payload: string;
-    }) => importReception(storeId, patientId, payload),
+    mutationFn: ({ storeId, input }: { storeId: string; input: NsipsIngestInput }) =>
+      importReception(storeId, input),
     invalidateKeys: [historyKeys.all],
-    onSuccess: ({ id }, { patientId }) => onSuccess(id, patientId),
+    onSuccess: (response) => onSuccess(response),
   });
 }
 

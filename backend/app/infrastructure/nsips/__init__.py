@@ -1,19 +1,13 @@
-"""NSIPS 外部形式パーサ群（infrastructure 層へ隔離）。"""
+"""NSIPS 取込の外部仕様アダプタ（ファイル名判定・CSV フレームワーク・構造化 JSON）。"""
 
-from app.infrastructure.nsips.csv_parser import (
-    CSV_VERSION_CONVERTERS,
-    CsvVersionConverter,
-    VersionedNsipsCsvParser,
-)
-from app.infrastructure.nsips.demo_v1_json import DemoV1JsonParser, parse_demo_v1_json
+from app.infrastructure.nsips.csv_parser import NsipsCsvLayout, VersionedNsipsCsvParser
 from app.infrastructure.nsips.filename import DefaultNsipsFileNameParser, parse_nsips_file_name
+from app.infrastructure.nsips.json_parser import DefaultNsipsJsonParser
 
 __all__ = [
-    "CSV_VERSION_CONVERTERS",
-    "CsvVersionConverter",
     "DefaultNsipsFileNameParser",
-    "DemoV1JsonParser",
+    "DefaultNsipsJsonParser",
+    "NsipsCsvLayout",
     "VersionedNsipsCsvParser",
-    "parse_demo_v1_json",
     "parse_nsips_file_name",
 ]

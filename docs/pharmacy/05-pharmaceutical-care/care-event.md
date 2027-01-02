@@ -84,13 +84,46 @@ flowchart TD
 
 ```json
 {
-  "format": "pharmacy-demo-nsips/v1",
-  "receiptId": "demo-reception-001",
-  "receivedAt": "2026-01-01T10:00:00+09:00"
+  "file_name": "A_20260101-0001.json",
+  "patient": {
+    "insurance_symbol": "1234",
+    "insurance_number": "567890",
+    "name": "山田 太郎",
+    "kana": "ヤマダ タロウ",
+    "date_of_birth": "1980-04-01",
+    "sex": "male",
+    "address": "東京都千代田区千代田1-1"
+  },
+  "prescription": {
+    "institution_name": "サンプル内科クリニック",
+    "department_name": "内科",
+    "prescriber_name": "佐藤 花子",
+    "prescription_date": "2026-01-01",
+    "dispensing_date": "2026-01-01",
+    "rp_groups": [
+      {
+        "rp_number": 1,
+        "dosage_form_code": "1",
+        "usage_name": "1日3回 毎食後",
+        "dispensing_quantity": 14,
+        "drugs": [
+          {
+            "drug_code": "620000001",
+            "drug_name": "アムロジピン錠5mg",
+            "dosage": "1錠",
+            "days_supply": 14
+          }
+        ]
+      }
+    ]
+  },
+  "billing": {
+    "points": []
+  }
 }
 ```
 
-UTF-8 の検証データ専用で、`format`・`receiptId`・`receivedAt` の 3 項目が必須、`patientId` は互換用の任意項目とする（指定する場合は選択中の患者と一致させる必要があり、`null`・空文字・空白・不一致はいずれも拒否する。未知キーも不可）。受付番号（および指定時の `patientId`）は空白を含まない 1〜128 文字、受付日時はタイムゾーン付きの ISO 形式で現在以前（UTC 換算、等号許可）とする。同じ法人・店舗・受付番号・受付日時の **JST暦日**・内部患者IDで受信すると既存受付が識別され、同一瞬時値なら版を進めず既存受付を保持し、同日の異なる日時ならシステム受信順に従って最新内容へ更新する。受付番号が同じで JST 暦日または患者が異なる場合は競合エラー（409）になる。
+UTF-8 の構造化 JSON で、`file_name` が必須、`patient`・`prescription` は `create` / `update` で必須（`delete` では不要、欠落時は台帳に `status="failed"` を記録して HTTP 201 + `NsipsIngestResponse` で返す）。未知キーや旧 `pharmacy-demo-nsips/v1` 形式は HTTP 422、ファイル名不正は `NSIPS_INVALID_FILENAME`（HTTP 400）で拒否する。患者突合は `(insurance_symbol, insurance_number)`（法人スコープ内）で行い、同一内容で適用済みの再送は `already_applied=true` で無変更応答する。確定済み受付の `update` 時は店舗設定の `NsipsChangePolicy`（`REOPEN` / `KEEP_COMPLETED`）に従って遷移し、`delete` は物理削除せず論理取消を行う。
 
 この取込は受付から薬歴を記載する流れの確認に使う。実機接続、処方・調剤明細の取込、再受信時の差分更新は別工程とする。実フォーマットが分かったら、共通の受付データに変換するパーサーとその登録を差し替える。
 

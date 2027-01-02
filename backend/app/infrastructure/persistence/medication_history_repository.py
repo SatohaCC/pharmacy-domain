@@ -91,7 +91,7 @@ from app.domain.nsips.identifiers import NsipsImportFileId
 from app.domain.nsips.primitives import NsipsFailureReason, NsipsFileId, NsipsFileName
 from app.domain.nsips.value_objects import NsipsImportStatus, NsipsOperation
 from app.domain.store.identifiers import StoreId
-from app.infrastructure.demo_nsips_csv_parser import parse_nsips_csv
+from app.infrastructure.nsips.csv_parser import VersionedNsipsCsvParser
 from app.infrastructure.persistence.database import (
     care_custom_event_types_table,
     care_event_links_table,
@@ -499,8 +499,8 @@ def _legacy_payload_receipt_ids(
     fmt = payload_format or ("csv" if file_name.lower().endswith(".csv") else "json")
     if fmt == "csv":
         try:
-            # 冪等再送と同じパーサーで BOM・空行・ヘッダー/各セルの前後空白を正規化する。
-            parsed_csv = parse_nsips_csv(raw_payload)
+            # 現行 CSV フレームワークで検証する（未登録レイアウトは空集合）。
+            parsed_csv = VersionedNsipsCsvParser().parse(raw_payload)
             return {receipt.receipt_id for receipt in parsed_csv.receipts}
         except NsipsCsvValidationError:
             return set()

@@ -399,34 +399,49 @@ def test_demo_nsips_import_supports_omitted_patient_id_and_rejects_mismatch(
     search_scenario: SearchScenario,
 ) -> None:
     s = search_scenario
-    _insert_profile(
-        s.db_path,
-        tenant_id="corp-a",
-        patient_id="p-nsips",
-        full_name="取込 患者",
-        full_name_kana="トリコミ カンジャ",
-        birth_date="1991-02-03",
-        sex="female",
-    )
-    omitted_payload = json.dumps(
-        {
-            "format": "pharmacy-demo-nsips/v1",
-            "receiptId": "demo-omit-001",
-            "receivedAt": "2027-01-15T10:00:00+09:00",
-        }
-    )
-    first = s.reader.post(
-        f"{_API}/stores/{s.store_a}/nsips-import",
-        json={"patient_id": "p-nsips", "payload": omitted_payload},
-    )
-    assert first.status_code == 200, first.text
-    retry = s.reader.post(
-        f"{_API}/stores/{s.store_a}/nsips-import",
-        json={"patient_id": "p-nsips", "payload": omitted_payload},
-    )
-    assert retry.status_code == 200 and retry.json() == first.json()
+    structured_body = {
+        "file_name": "A_demo-omit-001.json",
+        "patient": {
+            "insurance_symbol": "1234",
+            "insurance_number": "999123",
+            "name": "取込 患者",
+            "kana": "トリコミ カンジャ",
+            "date_of_birth": "1991-02-03",
+            "sex": "female",
+            "address": "東京都千代田区千代田1-1",
+        },
+        "prescription": {
+            "institution_name": "サンプル内科クリニック",
+            "department_name": "内科",
+            "prescriber_name": "佐藤 花子",
+            "prescription_date": "2026-06-01",
+            "dispensing_date": "2026-06-01",
+            "rp_groups": [
+                {
+                    "rp_number": 1,
+                    "dosage_form_code": "1",
+                    "usage_name": "1日3回 毎食後",
+                    "dispensing_quantity": 14,
+                    "drugs": [
+                        {
+                            "drug_code": "620000001",
+                            "drug_name": "アムロジピン錠5mg",
+                            "dosage": "1錠",
+                            "days_supply": 14,
+                        }
+                    ],
+                }
+            ],
+        },
+        "billing": {"points": []},
+    }
+    first = s.reader.post(f"{_API}/stores/{s.store_a}/nsips-import", json=structured_body)
+    assert first.status_code == 201, first.text
+    retry = s.reader.post(f"{_API}/stores/{s.store_a}/nsips-import", json=structured_body)
+    assert retry.status_code == 201 and retry.json()["already_applied"] is True
 
-    null_pid = s.reader.post(
+    # 旧 demo v1 JSON はスキーマ違反（422）で拒否される
+    legacy = s.reader.post(
         f"{_API}/stores/{s.store_a}/nsips-import",
         json={
             "patient_id": "p-nsips",
@@ -434,29 +449,12 @@ def test_demo_nsips_import_supports_omitted_patient_id_and_rejects_mismatch(
                 {
                     "format": "pharmacy-demo-nsips/v1",
                     "receiptId": "demo-null-001",
-                    "patientId": None,
-                    "receivedAt": "2027-01-15T10:00:00+09:00",
+                    "receivedAt": "2026-06-01T10:00:00+09:00",
                 }
             ),
         },
     )
-    assert null_pid.status_code == 422
-
-    mismatch = s.reader.post(
-        f"{_API}/stores/{s.store_a}/nsips-import",
-        json={
-            "patient_id": "p-nsips",
-            "payload": json.dumps(
-                {
-                    "format": "pharmacy-demo-nsips/v1",
-                    "receiptId": "demo-mismatch-001",
-                    "patientId": "other-patient",
-                    "receivedAt": "2027-01-15T10:00:00+09:00",
-                }
-            ),
-        },
-    )
-    assert mismatch.status_code == 422
+    assert legacy.status_code == 422
 
 
 def test_patient_search_filters_latest_event_isolation_and_tiebreaks(

@@ -1,36 +1,54 @@
-"""CSV 列数でバージョン判定し変換関数へ委譲する NSIPS パーサ。"""
+"""CSV 列数でレイアウトを判定し委譲する NSIPS CSV パースフレームワーク。"""
 
 import csv
 import io
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 
 from app.application.nsips.reception import (
     CsvRowError,
     NsipsCsvValidationError,
     ParsedNsipsCsv,
 )
-from app.infrastructure.nsips.demo_v1_csv import convert_demo_v1_csv
 
-type CsvVersionConverter = Callable[[list[list[str]]], ParsedNsipsCsv]
+type CsvRowsParser = Callable[[list[list[str]]], ParsedNsipsCsv]
 
-CSV_VERSION_CONVERTERS: Mapping[int, CsvVersionConverter] = {22: convert_demo_v1_csv}
+
+@dataclass(frozen=True, slots=True)
+class NsipsCsvLayout:
+    """NSIPS CSV バージョン別レイアウト登録エントリ。"""
+
+    version: str
+    column_count: int
+    parse_rows: CsvRowsParser
 
 
 class VersionedNsipsCsvParser:
-    """CSV ヘッダ列数でバージョンを判定し登録済み変換関数へ委譲するパーサ。"""
+    """BOM 除去・空行除外・全行列数一致検証を行い、列数キーでレイアウトへ委譲するパーサ。"""
 
     def __init__(
         self,
-        converters: Mapping[int, CsvVersionConverter] | None = None,
+        layouts: Mapping[int, NsipsCsvLayout] | None = None,
+        *,
+        delimiter: str = ",",
     ) -> None:
-        self._converters = CSV_VERSION_CONVERTERS if converters is None else converters
+        if len(delimiter) != 1:
+            raise ValueError("delimiter は 1 文字で指定してください。")
+        # 実ベンダーの NSIPS CSV 列位置は未検証のため、既定は未登録（空）。
+        self._layouts: dict[int, NsipsCsvLayout] = dict(layouts) if layouts is not None else {}
+        self._delimiter = delimiter
+
+    def register(self, layout: NsipsCsvLayout) -> None:
+        """列数をキーとして CSV レイアウトを登録する。"""
+        self._layouts[layout.column_count] = layout
 
     def parse(self, payload: str) -> ParsedNsipsCsv:
+        """CSV 文字列を検証し、列数に対応する登録済みレイアウトへ委譲する。"""
         text = payload.lstrip("\ufeff")
         try:
             records = [
                 record
-                for record in csv.reader(io.StringIO(text))
+                for record in csv.reader(io.StringIO(text), delimiter=self._delimiter)
                 if any(cell.strip() for cell in record)
             ]
         except csv.Error:
@@ -46,15 +64,31 @@ class VersionedNsipsCsvParser:
                 row_errors=(CsvRowError(row=1, column="header", reason="ヘッダー行が必要です。"),),
             )
         column_count = len(records[0])
-        converter = self._converters.get(column_count)
-        if converter is None:
+        mismatch_errors = tuple(
+            CsvRowError(
+                row=index,
+                column="row",
+                reason=f"列数が一致しません（期待: {column_count}, 実際: {len(record)}）。",
+            )
+            for index, record in enumerate(records[1:], start=2)
+            if len(record) != column_count
+        )
+        if mismatch_errors:
+            raise NsipsCsvValidationError(
+                "CSVの列数が全行で一致していません。",
+                code="NSIPS_CSV_INVALID",
+                row_errors=mismatch_errors,
+                details={"column_count": column_count},
+            )
+        layout = self._layouts.get(column_count)
+        if layout is None:
             raise NsipsCsvValidationError(
                 "CSVの列数が未登録のバージョンです。",
                 code="NSIPS_CSV_UNSUPPORTED_COLUMNS",
                 details={"column_count": column_count},
             )
         try:
-            return converter(records)
+            return layout.parse_rows(records)
         except csv.Error:
             raise NsipsCsvValidationError(
                 "CSVの形式が正しくありません。",

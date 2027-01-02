@@ -38,6 +38,21 @@ export type PatientIdentity = z.infer<typeof patientIdentitySchema>;
 
 export type PatientListInput = components["schemas"]["PatientListRequest"];
 export type RegisterPatientInput = components["schemas"]["RegisterPatientRequest"];
+export type NsipsIngestInput = components["schemas"]["NsipsIngestRequest"];
+
+export const nsipsIngestResponseSchema = defineOpenApiSchema<"NsipsIngestResponse">()(
+  z.object({
+    file_id: z.string(),
+    operation: z.enum(["create", "update", "delete"]),
+    status: z.enum(["pending", "applied", "failed"]),
+    reception_id: z.string().nullable().optional(),
+    patient_id: z.string().nullable().optional(),
+    medication_history_entry_id: z.string().nullable().optional(),
+    already_applied: z.boolean().optional(),
+    error_text: z.string().optional(),
+  }),
+);
+export type NsipsIngestResponse = z.infer<typeof nsipsIngestResponseSchema>;
 
 const patientListItemSchema = defineOpenApiSchema<"PatientListItemView">()(
   z.object({

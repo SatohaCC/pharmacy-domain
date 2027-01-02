@@ -217,6 +217,7 @@ function StoreMedicationHistory({
   );
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [receptionPayload, setReceptionPayload] = useState("");
+  const [receptionError, setReceptionError] = useState<string | null>(null);
   // 患者・イベント切替時の競合（進行中mutationの遅延失敗）によるエラー再表示を防ぐ世代カウンタ。
   const [contextEpoch, setContextEpoch] = useState(0);
   const [mutationEpoch, setMutationEpoch] = useState(0);
@@ -258,9 +259,18 @@ function StoreMedicationHistory({
   const nsipsRecompleteMutation = useReconfirmNsipsDifference();
   const linkMutation = useRegisterEventLink();
   const handoverMutation = useHandoverFollowUp();
-  const importMutation = useImportReception((eventId, importedPatientId) => {
-    setSearchedPatientId(importedPatientId);
-    setSelectedEventId(eventId);
+  const importMutation = useImportReception((response) => {
+    if (response.status === "failed") {
+      setReceptionError(response.error_text || "受付データの取込に失敗しました。");
+      return;
+    }
+    setReceptionError(null);
+    if (response.patient_id) {
+      setSearchedPatientId(response.patient_id);
+    }
+    if (response.reception_id) {
+      setSelectedEventId(response.reception_id);
+    }
     setReceptionPayload("");
   });
   const events = historyQuery.error ? [] : (historyQuery.data?.events ?? []);
@@ -644,12 +654,21 @@ function StoreMedicationHistory({
           aria-label="架空のNSIPS受付の取込"
           onSubmit={(event) => {
             event.preventDefault();
-            if (isWorking || !searchedPatientId || !receptionPayload.trim()) return;
+            if (isWorking || !receptionPayload.trim()) return;
+            let parsedInput: Parameters<typeof importMutation.mutate>[0]["input"];
+            try {
+              parsedInput = JSON.parse(receptionPayload) as Parameters<
+                typeof importMutation.mutate
+              >[0]["input"];
+            } catch {
+              setReceptionError("JSONの形式が正しくありません。");
+              return;
+            }
+            setReceptionError(null);
             startMutation();
             importMutation.mutate({
               storeId: store.id,
-              patientId: searchedPatientId,
-              payload: receptionPayload,
+              input: parsedInput,
             });
           }}
         >
@@ -660,17 +679,15 @@ function StoreMedicationHistory({
           </p>
           <Textarea
             label="架空のNSIPS受付データ"
-            description="検証用のJSONを貼り付けてください。patientId は省略でき、選択中の患者へ取り込みます（指定した場合は一致が必要）。"
+            description="新構造のNSIPS JSON（file_name, patient, prescription, billing）を貼り付けてください。"
             value={receptionPayload}
             onValueChange={setReceptionPayload}
-            maxLength={4096}
+            maxLength={65536}
             disabled={isWorking}
             required
           />
-          <Button
-            type="submit"
-            disabled={isWorking || !searchedPatientId || !receptionPayload.trim()}
-          >
+          {receptionError && <p role="alert">{receptionError}</p>}
+          <Button type="submit" disabled={isWorking || !receptionPayload.trim()}>
             架空の受付を取り込む
           </Button>
         </form>
