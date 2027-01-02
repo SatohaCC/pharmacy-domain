@@ -219,12 +219,15 @@ class CareEvent:
         receipt_version: int,
         version: int,
         occurred_at: AwareDatetime | None = None,
+        *,
+        dispensed_medications: tuple[MedicationEntry, ...] | None = None,
+        source_content_hash: str | None = None,
+        replace_content_hash: bool = False,
     ) -> CareEvent:
         """NSIPS 再受信を反映し、完了後の変更時は設定方針に従い状態を遷移させる。
 
-        未確定イベントでは受信版の記録のみ行い、発生日時が指定された場合は
-        受信した受付日時に更新する。確定済みイベントでは、
-        ``REOPEN`` 方針なら差分確認待ち（未完了扱い）へ戻し、
+        未確定イベントでは受信版・受信項目の更新のみ行い、
+        確定済みイベントでは、``REOPEN`` 方針なら差分確認待ち（未完了扱い）へ戻し、
         ``KEEP_COMPLETED`` 方針なら完了を維持したまま変更表示を残す。
         薬剤師の記載・確定情報は上書きしない。版のずれは競合として拒否する。
         """
@@ -239,10 +242,18 @@ class CareEvent:
         if self.nsips_receipt_version is not None and receipt_version <= self.nsips_receipt_version:
             raise DomainConflictError("NSIPS 受信版は最新の受信版より新しい版を指定してください。")
         effective_occurred_at = occurred_at if occurred_at is not None else self.occurred_at
+        effective_medications = (
+            dispensed_medications
+            if dispensed_medications is not None
+            else self.dispensed_medications
+        )
+        effective_hash = source_content_hash if replace_content_hash else self.source_content_hash
         if self.confirmed_at is None:
             return replace(
                 self,
                 occurred_at=effective_occurred_at,
+                dispensed_medications=effective_medications,
+                source_content_hash=effective_hash,
                 nsips_receipt_version=receipt_version,
                 version=self.version + 1,
             )
@@ -250,6 +261,8 @@ class CareEvent:
             return replace(
                 self,
                 occurred_at=effective_occurred_at,
+                dispensed_medications=effective_medications,
+                source_content_hash=effective_hash,
                 nsips_receipt_version=receipt_version,
                 nsips_change_visible=True,
                 version=self.version + 1,
@@ -257,6 +270,8 @@ class CareEvent:
         return replace(
             self,
             occurred_at=effective_occurred_at,
+            dispensed_medications=effective_medications,
+            source_content_hash=effective_hash,
             nsips_receipt_version=receipt_version,
             reopen_pending=True,
             version=self.version + 1,
@@ -272,18 +287,17 @@ class CareEvent:
     ) -> CareEvent:
         """CSV再送による上書きを反映した新しいイベントを返す。
 
-        未確定イベントでは内容を置き換える。確定済みイベントでは再完了フローに
-        従い差分確認待ち（未完了扱い）へ戻す。受信版を通番で進め、再完了の照合に使う。
-        版の競合は永続化時の版ガードで拒否する。
+        ``apply_nsips_change`` に委譲し、確定済みイベントでは設定方針に従い
+        ``KEEP_COMPLETED`` なら完了維持＋変更表示、``REOPEN`` なら差分確認待ちへ遷移する。
+        受信版を通番で進め、再完了の照合に使う。版の競合は永続化時の版ガードで拒否する。
         """
-        return replace(
-            self,
+        return self.apply_nsips_change(
+            receipt_version=nsips_receipt_version,
+            version=self.version,
             occurred_at=occurred_at,
             dispensed_medications=dispensed_medications,
             source_content_hash=source_content_hash,
-            nsips_receipt_version=nsips_receipt_version,
-            reopen_pending=True if self.confirmed_at is not None else self.reopen_pending,
-            version=self.version + 1,
+            replace_content_hash=True,
         )
 
     def reconfirm_nsips_difference(

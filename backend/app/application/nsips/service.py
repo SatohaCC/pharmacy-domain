@@ -33,6 +33,7 @@ from app.application.nsips.ports import (
 from app.application.nsips.reception import (
     CsvRowError,
     NsipsCsvParser,
+    NsipsCsvReceipt,
     NsipsCsvValidationError,
     NsipsFileNameParser,
     ParsedNsipsCsv,
@@ -46,6 +47,7 @@ from app.application.tenant_access.contracts import (
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.foundation.exceptions import DomainError, DomainValidationError
 from app.domain.foundation.primitives import AwareDatetime
+from app.domain.foundation.value_objects import JAPAN_TIME
 from app.domain.medication_history.identifiers import CareEventId, CarePatientId
 from app.domain.nsips.entities import NsipsImportFile
 from app.domain.nsips.identifiers import NsipsImportFileId
@@ -367,23 +369,40 @@ class NsipsImportService:
     ) -> tuple[NsipsAppliedEventSummary, tuple[CareEventId, ...], tuple[tuple[str, str], ...]]:
         """JSON の操作を適用し、代表イベント・対象集合・受付別結果を返す。
 
-        更新は本文の受付番号で登録対象を特定し、複数受付の登録（CSV 等の
-        形式またぎを含む）へは該当 1 件だけを反映して対象集合全体を引き継ぐ。
-        本文の受付番号が登録対象に含まれない場合は対象なしとして拒否する。
+        法人・店舗・受付番号・JST暦日・患者IDで対象受付を識別し、
+        元台帳の受信順より新しい適用済み台帳が存在する場合は適用をスキップする。
         """
         received = self._parser.parse(payload)
         patient = CarePatientId.parse(patient_id)
         if received.patient_id is not None and received.patient_id != patient.value:
             raise ApplicationValidationError("受付データの患者IDが選択中の患者と一致しません。")
-        operation = ledger.operation
-        registration: NsipsImportFile | None = None
-        if operation in (NsipsOperation.UPDATE, NsipsOperation.DELETE, NsipsOperation.BULK):
-            registration = uow.nsips_import_files.find_active_applied_nsips_registration(
-                ctx.tenant_id, store, ledger.file_id
-            )
+        if received.received_at > now.value:
+            raise ApplicationValidationError("未来の受付日時は指定できません。")
+        reception_date = received.received_at.astimezone(JAPAN_TIME).date()
         gateway = uow.care_receptions
+        newer_event_id = uow.nsips_import_files.find_newer_applied_target(
+            ctx.tenant_id,
+            store,
+            received.receipt_id,
+            reception_date,
+            patient,
+            received_at=ledger.received_at,
+            ledger_id=ledger.id,
+        )
+        if newer_event_id is not None:
+            newer_summary = gateway.get_event_summary(ctx.tenant_id, store, newer_event_id)
+            if newer_summary is not None:
+                return (
+                    newer_summary,
+                    (newer_summary.event_id,),
+                    ((received.receipt_id, newer_summary.event_id.value),),
+                )
+        summary = gateway.find_reception(
+            ctx.tenant_id, store, received.receipt_id, reception_date, patient
+        )
+        operation = ledger.operation
         if operation is NsipsOperation.DELETE:
-            if registration is None:
+            if summary is None:
                 raise _NsipsTargetNotFoundError
             unlinked = gateway.unlink_json_registration_targets(
                 tenant_id=ctx.tenant_id,
@@ -391,28 +410,29 @@ class NsipsImportService:
                 actor_user_id=ctx.user.id,
                 now=now,
                 ids=self._ids,
-                target_ids=self._registration_targets(registration),
+                target_ids=(summary.event_id,),
                 patient_id=patient,
                 fallback_receipt_id=received.receipt_id,
             )
             if unlinked is None:
                 raise _NsipsTargetNotFoundError
             return unlinked
-        if operation is NsipsOperation.UPDATE or (
-            operation is NsipsOperation.BULK and registration is not None
-        ):
-            if registration is None:
-                raise _NsipsTargetNotFoundError
-            targets = self._registration_targets(registration)
-            summary = gateway.get_event_summary_by_receipt(
-                ctx.tenant_id, store, received.receipt_id
-            )
-            if summary is None or summary.event_id not in set(targets):
-                raise _NsipsTargetNotFoundError
-            if received.received_at > now.value:
-                raise ApplicationValidationError("未来の受付日時は指定できません。")
-            if summary.patient_id != patient:
-                raise ApplicationConflictError("同じ受付番号で異なる受付データが登録済みです。")
+        if summary is not None:
+            if operation is NsipsOperation.REGISTER:
+                registered = gateway.register_json_reception(
+                    tenant_id=ctx.tenant_id,
+                    store_id=store,
+                    actor_user_id=ctx.user.id,
+                    now=now,
+                    ids=self._ids,
+                    patient_id=patient,
+                    received=received,
+                )
+                return (
+                    registered,
+                    (registered.event_id,),
+                    ((received.receipt_id, registered.event_id.value),),
+                )
             updated = gateway.update_json_reception(
                 tenant_id=ctx.tenant_id,
                 store_id=store,
@@ -422,9 +442,7 @@ class NsipsImportService:
                 event_id=summary.event_id,
                 received=received,
             )
-            return updated, targets, ((received.receipt_id, updated.event_id.value),)
-        if received.received_at > now.value:
-            raise ApplicationValidationError("未来の受付日時は指定できません。")
+            return updated, (updated.event_id,), ((received.receipt_id, updated.event_id.value),)
         created = gateway.register_json_reception(
             tenant_id=ctx.tenant_id,
             store_id=store,
@@ -600,64 +618,77 @@ class NsipsImportService:
         ledger: NsipsImportFile,
     ) -> tuple[list[NsipsCsvReceiptResult], list[CareEventId]]:
         operation = ledger.operation
-        registration: NsipsImportFile | None = None
-        if operation in (NsipsOperation.UPDATE, NsipsOperation.DELETE, NsipsOperation.BULK):
-            registration = uow.nsips_import_files.find_active_applied_nsips_registration(
-                ctx.tenant_id, store, ledger.file_id
-            )
         gateway = uow.care_receptions
-        if operation is NsipsOperation.DELETE:
-            if registration is None:
-                raise _NsipsTargetNotFoundError
-            targets = self._registration_targets(registration)
-            if not targets:
-                raise _NsipsTargetNotFoundError
-            results = gateway.unlink_csv_registration_targets(
-                tenant_id=ctx.tenant_id,
-                store_id=store,
-                actor_user_id=ctx.user.id,
-                now=now,
-                ids=self._ids,
-                target_ids=targets,
-                receipt_ids=[receipt.receipt_id for receipt in parsed_csv.receipts],
-            )
-            return results, list(targets)
-        if operation is NsipsOperation.UPDATE or (
-            operation is NsipsOperation.BULK and registration is not None
-        ):
-            if registration is None:
-                raise _NsipsTargetNotFoundError
-            allowed = set(self._registration_targets(registration))
-            results = []
-            for receipt in parsed_csv.receipts:
-                summary = gateway.get_event_summary_by_receipt(
-                    ctx.tenant_id, store, receipt.receipt_id
+        repo = uow.nsips_import_files
+        resolved: list[
+            tuple[NsipsCsvReceipt, CareEventId | None, NsipsAppliedEventSummary | None]
+        ] = []
+        # 読取専用で全受付の照合・衝突・受信順判定を済ませ、D等の拒否時に変更を残さない。
+        for receipt in parsed_csv.receipts:
+            patient_id = gateway.lookup_csv_patient(ctx.tenant_id, store, receipt)
+            reception_date = receipt.received_at.astimezone(JAPAN_TIME).date()
+            newer_event_id: CareEventId | None = None
+            if patient_id is not None:
+                newer_event_id = repo.find_newer_applied_target(
+                    ctx.tenant_id,
+                    store,
+                    receipt.receipt_id,
+                    reception_date,
+                    patient_id,
+                    received_at=ledger.received_at,
+                    ledger_id=ledger.id,
                 )
-                if summary is None or summary.event_id not in allowed:
-                    raise _NsipsTargetNotFoundError
+            if newer_event_id is not None:
+                resolved.append((receipt, newer_event_id, None))
+                continue
+            summary = gateway.find_reception(
+                ctx.tenant_id, store, receipt.receipt_id, reception_date, patient_id
+            )
+            if operation is NsipsOperation.DELETE and summary is None:
+                raise _NsipsTargetNotFoundError
+            resolved.append((receipt, None, summary))
+        results: list[NsipsCsvReceiptResult] = []
+        for receipt, newer_event_id, summary in resolved:
+            if newer_event_id is not None:
+                event_summary = gateway.get_event_summary(ctx.tenant_id, store, newer_event_id)
+                if event_summary is None:
+                    continue
                 results.append(
-                    gateway.apply_csv_receipt(
+                    NsipsCsvReceiptResult(
+                        receipt_id=receipt.receipt_id,
+                        event_id=event_summary.event_id.value,
+                        version=event_summary.version,
+                        public_ref=event_summary.public_ref,
+                        patient_id=event_summary.patient_id.value,
+                        created_patient=False,
+                        applied="skipped",
+                    )
+                )
+                continue
+            if operation is NsipsOperation.DELETE:
+                assert summary is not None
+                results.extend(
+                    gateway.unlink_csv_registration_targets(
                         tenant_id=ctx.tenant_id,
                         store_id=store,
                         actor_user_id=ctx.user.id,
                         now=now,
                         ids=self._ids,
-                        receipt=receipt,
+                        target_ids=(summary.event_id,),
+                        receipt_ids=(receipt.receipt_id,),
                     )
                 )
-            # 部分更新でも台帳の対象集合は登録全体を引き継ぎ、後続の全体削除に備える
-            return results, list(self._registration_targets(registration))
-        results = [
-            gateway.apply_csv_receipt(
-                tenant_id=ctx.tenant_id,
-                store_id=store,
-                actor_user_id=ctx.user.id,
-                now=now,
-                ids=self._ids,
-                receipt=receipt,
+                continue
+            results.append(
+                gateway.apply_csv_receipt(
+                    tenant_id=ctx.tenant_id,
+                    store_id=store,
+                    actor_user_id=ctx.user.id,
+                    now=now,
+                    ids=self._ids,
+                    receipt=receipt,
+                )
             )
-            for receipt in parsed_csv.receipts
-        ]
         return results, [CareEventId(result.event_id) for result in results]
 
     def _csv_replay_results(

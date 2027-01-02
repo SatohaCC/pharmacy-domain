@@ -877,7 +877,7 @@ def test_json_update_reflects_received_at_and_patient_mismatch_never_mutates(
 ) -> None:
     """Blocking5: JSON更新は受付日時を反映し、患者不一致の更新・削除は受付を変更しない。"""
     first_at = "2026-02-01T10:00:00+09:00"
-    second_at = "2026-02-03T10:00:00+09:00"
+    second_at = "2026-02-01T11:00:00+09:00"
     reg = _post_json(
         care.writer,
         care.store_a,
@@ -1337,7 +1337,7 @@ def test_json_bulk_update_inherits_multi_receipt_targets_and_rejects_unknown_rec
         care.store_a,
         patient_id=csv_patient,
         receipt_id="RCPT-LEDGER-002",
-        received_at="2026-02-03T10:00:00+09:00",
+        received_at="2026-02-01T11:00:00+09:00",
         file_name="B20260201240.json",
     )
     assert upd.status_code == 200
@@ -1350,7 +1350,7 @@ def test_json_bulk_update_inherits_multi_receipt_targets_and_rejects_unknown_rec
     assert after1["version"] == before1["version"]
     after2 = _history_event(care, csv_patient, event2)
     assert datetime.fromisoformat(after2["occurred_at"]) == datetime.fromisoformat(
-        "2026-02-03T10:00:00+09:00"
+        "2026-02-01T11:00:00+09:00"
     )
 
     bulk_ledger = care.writer.get(
@@ -2039,7 +2039,8 @@ def test_issue1058_tc04_jst_day_key_conflicts_patient_mismatch_and_future_bounda
 ) -> None:
     """TC04 / AC-02 / INV-D1,E3,X1: JST 暦日境界・衝突409・患者不一致422・未来1秒422。"""
     now = datetime(2026, 2, 5, 12, 0, 0, tzinfo=JAPAN_TIME)
-    monkeypatch.setattr(SystemClock, "now", lambda _clock: now)
+    # 固定時計だとランダム UUID 順で前後関係が揺れるため、各リクエスト前に時計を進める。
+    monkeypatch.setattr(SystemClock, "now", lambda _clock: now - timedelta(minutes=10))
 
     # JST 00:00 と前日 15:00Z は同一瞬時、同日 23:59:59 まで同一受付
     reg = _post_json(
@@ -2052,6 +2053,7 @@ def test_issue1058_tc04_jst_day_key_conflicts_patient_mismatch_and_future_bounda
     assert reg.status_code == 200, reg.text
     event_id = reg.json()["id"]
 
+    monkeypatch.setattr(SystemClock, "now", lambda _clock: now - timedelta(minutes=9))
     same_instant = _post_json(
         care.writer,
         care.store_a,
@@ -2063,6 +2065,7 @@ def test_issue1058_tc04_jst_day_key_conflicts_patient_mismatch_and_future_bounda
     assert same_instant.json()["id"] == event_id
     assert same_instant.json()["version"] == 1
 
+    monkeypatch.setattr(SystemClock, "now", lambda _clock: now - timedelta(minutes=8))
     same_day_end = _post_json(
         care.writer,
         care.store_a,
@@ -2083,6 +2086,8 @@ def test_issue1058_tc04_jst_day_key_conflicts_patient_mismatch_and_future_bounda
         ],
         start=1,
     ):
+        conflict_at = now - timedelta(minutes=8 - idx)
+        monkeypatch.setattr(SystemClock, "now", lambda _clock, at=conflict_at: at)
         conflict = _post_json(
             care.writer,
             care.store_a,
@@ -2095,6 +2100,7 @@ def test_issue1058_tc04_jst_day_key_conflicts_patient_mismatch_and_future_bounda
     assert _event_row(store_access_db, event_id).version == 2
 
     # 別受付番号なら同日・同患者でも独立
+    monkeypatch.setattr(SystemClock, "now", lambda _clock: now - timedelta(minutes=4))
     other_rcpt = _post_json(
         care.writer,
         care.store_a,
@@ -2106,6 +2112,7 @@ def test_issue1058_tc04_jst_day_key_conflicts_patient_mismatch_and_future_bounda
     assert other_rcpt.json()["id"] != event_id
 
     # JSON 本文患者と選択患者の不一致 -> 422
+    monkeypatch.setattr(SystemClock, "now", lambda _clock: now - timedelta(minutes=3))
     body_mismatch = care.writer.post(
         f"{_API}/stores/{care.store_a}/nsips-import",
         json={
@@ -2124,6 +2131,7 @@ def test_issue1058_tc04_jst_day_key_conflicts_patient_mismatch_and_future_bounda
     assert body_mismatch.status_code == 422
 
     # now 一致は許可、未来 1 秒は両形式全区分 422＋failed 台帳、対象不変
+    monkeypatch.setattr(SystemClock, "now", lambda _clock: now)
     exact_now = _post_json(
         care.writer,
         care.store_a,
@@ -2508,8 +2516,29 @@ def test_issue1058_tc06_policy_matrix_for_json_and_csv_confirmed_events(
             _grant(care.admin, confirmer_id, "medication_history_confirm", care.store_a).status_code
             == 200
         )
+        assert (
+            _grant(care.admin, confirmer_id, "medication_history_write", care.store_a).status_code
+            == 200
+        )
         confirmer = TestClient(care.app, headers={"X-Requested-With": "XMLHttpRequest"})
         _login(confirmer, "corp-a", f"tc06-reconf-{fmt}")
+
+        # JSON は初回登録の nsips_receipt_version が None のため1回変更後は 1。
+        # 古い受信版（1）との照合 409 を検証できるよう、版が 2 未満ならもう1回変更する。
+        latest_version = after["nsips_receipt_version"]
+        if latest_version < 2:
+            second_change = _post_by_format(
+                care.writer,
+                care.store_a,
+                fmt,
+                op_char="U",
+                file_id="20260201804",
+                received_at="2026-02-01T12:00:00+09:00",
+            )
+            assert second_change.status_code == 200, second_change.text
+            after = _history_event(care, patient_id, event_id)
+            latest_version = after["nsips_receipt_version"]
+            assert latest_version == 2
 
         # 古い受信版での再完了は 409
         stale = confirmer.post(
@@ -2518,7 +2547,6 @@ def test_issue1058_tc06_policy_matrix_for_json_and_csv_confirmed_events(
         )
         assert stale.status_code == 409
 
-        latest_version = after["nsips_receipt_version"]
         ok = confirmer.post(
             f"{_API}/stores/{care.store_a}/events/{event_id}/nsips-recomplete",
             json={"receipt_version": latest_version, "base_version": after["version"]},
