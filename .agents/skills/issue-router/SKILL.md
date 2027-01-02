@@ -20,7 +20,7 @@ description: T3 Code で対象プロジェクトの GitHub Issue をサブエー
 1. 基準版の `devWorkflow` で着手承認、`sources.projectContext` で運用規約を確認する。
 2. `gh issue view <NUM> --repo <OWNER>/<REPO> --json url,number,title,body,labels,state` で以下を確認する。
    - `OPEN` であり、難易度ラベル（`complexity:trivial` / `low` / `mid` / `high`）がちょうど 1 件、親子・依存関係が解決済みであること。
-   - 依頼受領時の Issue 状態・ラベル・依頼種別を保持する。`ready`（`complexity:high` は `split:checked` も）がない場合は、親スレッドが [dev-workflow](../dev-workflow/SKILL.md#着手前チェック事前調査分割工程-24-のゲート) の着手前チェックを実施し、`issue-refinement` の `ready` 前機械検査で `status: "pass"` を確認したうえでラベルを更新する。受領時点で不足し親が揃えた場合は、工程開始前に着手承認を得る。
+   - 依頼受領時の Issue 状態・ラベル・依頼種別を保持する。`ready`（`complexity:high` は `split:checked` も）がない場合は、親スレッドが [dev-workflow](../dev-workflow/SKILL.md#着手前チェック事前調査精査分割工程-23-のゲート) の着手前チェックを実施し、`issue-refinement` の `ready` 前機械検査で `status: "pass"` を確認したうえでラベルを更新する。受領時点で不足し親が揃えた場合は、工程開始前に着手承認を得る。
    - `split:checked` がある場合は既存調査パックの base SHA・本文版・AC/INV 対応を照合し、影響がなければ再利用する。
 3. `t3_project_list` で対象プロジェクトを確認し、可能なら `link_issue` でリンクする。
 4. 隣の `<リポジトリ名>-issue-<番号>` worktree と `t3/issue-<番号>` ブランチを確認する。既存作業がある場合は承認なしに上書きしない。

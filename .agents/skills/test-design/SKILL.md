@@ -24,7 +24,7 @@ AAA・モック追随・例は [test-design-details.md](references/test-design-d
 
 ## TDD の Red（失敗テスト）として出力する場合
 
-1. **入力確認**: 対象 Issue の AC・業務例・事前調査パック・設計担当が Issue コメントに一度だけ記録した設計メモ URL を確認する（工程 5→6 の受け渡しは [agent-delegation.md](../../references/agent-delegation.md)）。Red 担当は設計メモを再投稿・上書きしない。構文/import エラー回避の最小の型・Port 骨格のみ置き、**プロダクションコードは書かない**。
+1. **入力確認**: 対象 Issue の AC・業務例・事前調査パック・設計担当が Issue コメントに一度だけ記録した設計メモ URL を確認する（工程 4→5 の受け渡しは [agent-delegation.md](../../references/agent-delegation.md)）。Red 担当は設計メモを再投稿・上書きしない。構文/import エラー回避の最小の型・Port 骨格のみ置き、**プロダクションコードは書かない**。
 2. **公開境界で固定**: 内部実装詳細や過剰モックではなく、HTTP API 統合テスト・集約の公開メソッド・画面操作テストで AC・認可・境界値・防御層を検証する。
 3. **期待理由で Red 確認と引き渡し**: 設計メモと同じ入力・入口・観測点で代表的な誤実装が失敗することを確認し、構文/import エラーではなく仕様差（`AssertionError` / HTTP ステータス不一致等）で失敗することを確認して以下を引き渡す：
    - 参照した設計メモの Issue コメント URL、事前調査パック URL（ある場合）。
