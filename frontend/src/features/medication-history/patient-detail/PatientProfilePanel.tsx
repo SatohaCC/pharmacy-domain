@@ -6,14 +6,8 @@ import { Alert } from "@/shared/ui/alert/Alert";
 import { Button } from "@/shared/ui/button/Button";
 import { TextField } from "@/shared/ui/text-field/TextField";
 import { Textarea } from "@/shared/ui/textarea/Textarea";
-import type { PatientDetailProfile, PatientSex, UpdatePatientProfileInput } from "../schemas";
+import type { PatientDetailProfile, UpdatePatientProfileInput } from "../schemas";
 import { patientDetailStyles as styles } from "./PatientDetailContainer.styles";
-
-const SEX_LABELS: Record<PatientSex, string> = {
-  male: "男性",
-  female: "女性",
-  unknown: "不明",
-};
 
 function splitList(value: string): string[] {
   return value
@@ -96,52 +90,13 @@ export function PatientProfilePanel({
 
   return (
     <>
-      <h2 {...stylex.props(styles.panelTitle)}>プロフィール</h2>
+      <h2 {...stylex.props(styles.panelTitle)}>サマリー</h2>
       {isReadOnly && (
         <Alert tone="info" role="alert">
           閲覧専用店舗のため、表示のみ可能です。
         </Alert>
       )}
-      <div>
-        <p {...stylex.props(styles.profileName)}>{profile.full_name}</p>
-        <p {...stylex.props(styles.profileKana)}>{profile.full_name_kana}</p>
-      </div>
       <dl {...stylex.props(styles.definitionList)}>
-        <div {...stylex.props(styles.definitionRow)}>
-          <dt {...stylex.props(styles.term)}>生年月日</dt>
-          <dd {...stylex.props(styles.detail)}>
-            {profile.birth_date ?? "未設定"}
-            {profile.age !== null && profile.age !== undefined ? `（${profile.age}歳）` : ""}
-          </dd>
-        </div>
-        <div {...stylex.props(styles.definitionRow)}>
-          <dt {...stylex.props(styles.term)}>性別</dt>
-          <dd {...stylex.props(styles.detail)}>{SEX_LABELS[profile.sex]}</dd>
-        </div>
-        <div {...stylex.props(styles.definitionRow)}>
-          <dt {...stylex.props(styles.term)}>身長</dt>
-          <dd {...stylex.props(styles.detail)}>
-            {profile.height_cm ? `${profile.height_cm} cm` : "未設定"}
-          </dd>
-        </div>
-        <div {...stylex.props(styles.definitionRow)}>
-          <dt {...stylex.props(styles.term)}>体重</dt>
-          <dd {...stylex.props(styles.detail)}>
-            {profile.weight_kg ? `${profile.weight_kg} kg` : "未設定"}
-          </dd>
-        </div>
-        <div {...stylex.props(styles.definitionRow)}>
-          <dt {...stylex.props(styles.term)}>住所</dt>
-          <dd {...stylex.props(styles.detail)}>{profile.address ? profile.address : "未設定"}</dd>
-        </div>
-        <div {...stylex.props(styles.definitionRow)}>
-          <dt {...stylex.props(styles.term)}>電話番号</dt>
-          <dd {...stylex.props(styles.detail)}>{profile.phone ? profile.phone : "未設定"}</dd>
-        </div>
-        <div {...stylex.props(styles.definitionRow)}>
-          <dt {...stylex.props(styles.term)}>最終来局日</dt>
-          <dd {...stylex.props(styles.detail)}>{profile.last_visit_date ?? "未設定"}</dd>
-        </div>
         <div {...stylex.props(styles.definitionRow)}>
           <dt {...stylex.props(styles.term)}>アレルギー</dt>
           <dd {...stylex.props(styles.detail)}>
@@ -156,12 +111,32 @@ export function PatientProfilePanel({
               : "なし"}
           </dd>
         </div>
-        {profile.has_ongoing_precaution && (
-          <div {...stylex.props(styles.definitionRow)}>
-            <dt {...stylex.props(styles.term)}>継続的留意点</dt>
-            <dd {...stylex.props(styles.detail)}>あり</dd>
-          </div>
-        )}
+        <div {...stylex.props(styles.definitionRow)}>
+          <dt {...stylex.props(styles.term)}>併用薬</dt>
+          <dd {...stylex.props(styles.detail)}>
+            {(profile.concomitant_medications ?? []).length > 0
+              ? (profile.concomitant_medications ?? []).map((entry) => entry.brand_name).join("、")
+              : "なし"}
+          </dd>
+        </div>
+        <div {...stylex.props(styles.definitionRow)}>
+          <dt {...stylex.props(styles.term)}>継続的留意点</dt>
+          <dd {...stylex.props(styles.detail)}>
+            {profile.has_ongoing_precaution ? "あり" : "なし"}
+          </dd>
+        </div>
+        <div {...stylex.props(styles.definitionRow)}>
+          <dt {...stylex.props(styles.term)}>最終来局日</dt>
+          <dd {...stylex.props(styles.detail)}>{profile.last_visit_date ?? "未設定"}</dd>
+        </div>
+        <div {...stylex.props(styles.definitionRow)}>
+          <dt {...stylex.props(styles.term)}>住所</dt>
+          <dd {...stylex.props(styles.detail)}>{profile.address ? profile.address : "未設定"}</dd>
+        </div>
+        <div {...stylex.props(styles.definitionRow)}>
+          <dt {...stylex.props(styles.term)}>電話番号</dt>
+          <dd {...stylex.props(styles.detail)}>{profile.phone ? profile.phone : "未設定"}</dd>
+        </div>
       </dl>
       {canWrite && !editing && (
         <div {...stylex.props(styles.actions)}>

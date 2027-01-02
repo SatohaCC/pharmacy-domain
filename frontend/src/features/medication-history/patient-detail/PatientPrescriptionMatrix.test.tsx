@@ -505,10 +505,10 @@ describe("患者詳細フッター「過去処方マトリクス」（Issue #827
     const rosuvastatinCells = within(dataRows[0] as HTMLElement).getAllByRole("cell");
     expect(rosuvastatinCells).toHaveLength(3);
     expect(rosuvastatinCells[0]?.textContent?.trim()).toBe("-");
-    expect(rosuvastatinCells[1]?.textContent).toContain("14日");
+    expect(rosuvastatinCells[1]?.textContent).toBe("1錠");
     expect(rosuvastatinCells[1]?.querySelector("[data-change-badge='true']")).toBeNull();
     expect(rosuvastatinCells[2]).toHaveAttribute("data-latest", "true");
-    expect(rosuvastatinCells[2]?.textContent).toContain("14日");
+    expect(rosuvastatinCells[2]?.textContent).toBe("1錠");
     expect(rosuvastatinCells[2]?.querySelector("[data-change-badge='true']")).toBeNull();
 
     // AC-05 / AC-06: アムロジピン（空「-」・新規バッジなし・変更バッジ「<s>前回</s> ➔ 今回」）
@@ -523,11 +523,11 @@ describe("患者詳細フッター「過去処方マトリクス」（Issue #827
     expect(changeBadge?.querySelector("s, del")?.textContent).toContain("0.5錠");
     expect(changeBadge?.textContent).toContain("➔");
     expect(changeBadge?.textContent).toContain("1錠");
-    expect(changeBadge?.textContent).toContain("30日");
+    expect(changeBadge?.textContent).not.toContain("30日");
 
     // AC-05 / AC-06: メトホルミン（最古列は通常表示・消失した列は「-」）
     const metforminCells = within(dataRows[2] as HTMLElement).getAllByRole("cell");
-    expect(metforminCells[0]?.textContent).toContain("14日");
+    expect(metforminCells[0]?.textContent).toBe("1錠");
     expect(metforminCells[0]?.querySelector("[data-change-badge='true']")).toBeNull();
     expect(metforminCells[1]?.textContent?.trim()).toBe("-");
     expect(metforminCells[2]?.textContent?.trim()).toBe("-");
@@ -573,7 +573,7 @@ describe("患者詳細フッター「過去処方マトリクス」（Issue #827
     await user.click(within(footerBar).getByRole("tab", { name: "サマリー" }));
     expect(within(centerRegion).getByText(/ペニシリン/)).toBeVisible();
     await user.click(within(footerBar).getByRole("tab", { name: "タイムライン" }));
-    expect(within(centerRegion).getByText("最新の確定済み指導メモ")).toBeVisible();
+    expect(within(centerRegion).getByRole("heading", { name: "タイムライン" })).toBeVisible();
   });
 
   it("AC-01: 確定済み処方が3回未満の場合はある分だけ表示し「前へ」「次へ」を無効化する", async () => {

@@ -29,6 +29,7 @@ import {
   useCreatePatientEvent,
   usePatientDetail,
   useRecordDraft,
+  useRegisterEventLink,
   useStoreEventTypes,
   useUpdatePatientProfile,
 } from "../useMedicationHistory";
@@ -45,7 +46,6 @@ import { PatientPrescriptionAuditsPanel } from "./PatientPrescriptionAuditsPanel
 import { PatientPrescriptionMatrixPanel } from "./PatientPrescriptionMatrixPanel";
 import { PatientProfilePanel } from "./PatientProfilePanel";
 import { PatientReceptionPanel } from "./PatientReceptionPanel";
-import { PatientRemainingMedicationsPanel } from "./PatientRemainingMedicationsPanel";
 
 const TABS: { value: PatientDetailTab; label: string }[] = [
   { value: "timeline", label: "タイムライン" },
@@ -55,7 +55,6 @@ const TABS: { value: PatientDetailTab; label: string }[] = [
   { value: "medication_usage_history", label: "使用薬剤履歴" },
   { value: "lab_result", label: "検査値" },
   { value: "prescription_audit", label: "処方監査" },
-  { value: "remaining_medication", label: "残薬確認" },
 ];
 
 function isPatientDetailTab(value: string | undefined): value is PatientDetailTab {
@@ -211,6 +210,7 @@ function PatientDetailInner({ patientRef }: { patientRef: string }) {
   const recordDraft = useRecordDraft();
   const confirmEvent = useConfirmCareEvent();
   const createEvent = useCreatePatientEvent();
+  const registerEventLink = useRegisterEventLink();
   const updateProfile = useUpdatePatientProfile();
 
   const selectedEvent = detail.data?.selected_event ?? null;
@@ -431,8 +431,41 @@ function PatientDetailInner({ patientRef }: { patientRef: string }) {
       !isFutureScheduled,
   );
 
+  const pageTitle = patientDetail.profile.full_name || "氏名未登録";
+  const sexLabel =
+    patientDetail.profile.sex === "male"
+      ? "男性"
+      : patientDetail.profile.sex === "female"
+        ? "女性"
+        : "不明";
+  const ageSuffix =
+    patientDetail.profile.age !== null && patientDetail.profile.age !== undefined
+      ? `（${patientDetail.profile.age}歳）`
+      : "";
+
   return (
     <div {...stylex.props(styles.root)}>
+      <div {...stylex.props(styles.patientHeader)}>
+        <h1 {...stylex.props(styles.patientTitle)}>{pageTitle}</h1>
+        <div {...stylex.props(styles.patientMeta)}>
+          {patientDetail.profile.full_name_kana && (
+            <span>{patientDetail.profile.full_name_kana}</span>
+          )}
+          <span>
+            {patientDetail.profile.birth_date ?? "生年月日未設定"}
+            {ageSuffix}
+          </span>
+          <span>{sexLabel}</span>
+          <span>
+            身長:{" "}
+            {patientDetail.profile.height_cm ? `${patientDetail.profile.height_cm}cm` : "未設定"}
+          </span>
+          <span>
+            体重:{" "}
+            {patientDetail.profile.weight_kg ? `${patientDetail.profile.weight_kg}kg` : "未設定"}
+          </span>
+        </div>
+      </div>
       {tabSaveError &&
         (patientTabs?.tabActionError ? (
           <p {...stylex.props(styles.mutedText)}>
@@ -495,20 +528,7 @@ function PatientDetailInner({ patientRef }: { patientRef: string }) {
                 )}
               </section>
             )}
-            {effectiveTab === "remaining_medication" ? (
-              <PatientRemainingMedicationsPanel
-                key={`${userId}:${sessionRevision}:${store.id}:${patientRef}`}
-                storeId={store.id}
-                patientRef={patientRef}
-                userId={userId}
-                sessionRevision={sessionRevision}
-                canWrite={canWrite}
-                isReadOnly={isReadOnly}
-                selectedReceptionRef={selectedEvent?.public_ref ?? null}
-                selectedReceptionStoreId={selectedEvent?.store_id ?? null}
-                enabled
-              />
-            ) : effectiveTab === "prescription_audit" ? (
+            {effectiveTab === "prescription_audit" ? (
               <PatientPrescriptionAuditsPanel
                 key={`${userId}:${sessionRevision}:${store.id}:${patientRef}`}
                 storeId={store.id}
@@ -554,6 +574,7 @@ function PatientDetailInner({ patientRef }: { patientRef: string }) {
             ) : (
               <PatientHistoryPanel
                 detail={patientDetail}
+                storeId={store.id}
                 tab={effectiveTab}
                 canWrite={canWriteDraft}
                 draftEntries={draftEntries}
@@ -591,7 +612,6 @@ function PatientDetailInner({ patientRef }: { patientRef: string }) {
               effectiveTab !== "medication_usage_history" &&
               effectiveTab !== "lab_result" &&
               effectiveTab !== "prescription_audit" &&
-              effectiveTab !== "remaining_medication" &&
               patientDetail.has_next && (
                 <div {...stylex.props(styles.actions)}>
                   <Button variant="text" onClick={() => setPage((current) => current + 1)}>
@@ -603,7 +623,6 @@ function PatientDetailInner({ patientRef }: { patientRef: string }) {
               effectiveTab !== "medication_usage_history" &&
               effectiveTab !== "lab_result" &&
               effectiveTab !== "prescription_audit" &&
-              effectiveTab !== "remaining_medication" &&
               page > 1 && (
                 <div {...stylex.props(styles.actions)}>
                   <Button
@@ -656,10 +675,15 @@ function PatientDetailInner({ patientRef }: { patientRef: string }) {
             }
             isCreating={createEvent.isPending}
             createError={createEvent.errorMessage}
+            onLinkEvent={(input, onSuccess) =>
+              registerEventLink.mutate({ storeId: store.id, input }, { onSuccess })
+            }
+            isLinking={registerEventLink.isPending}
+            linkError={registerEventLink.errorMessage}
           />
         </section>
       </div>
-      <footer>
+      <footer {...stylex.props(styles.footer)}>
         <div
           {...stylex.props(styles.footerBar)}
           role="tablist"

@@ -21,6 +21,7 @@ import {
 } from "./api";
 import { CarePersonalSettingsPanel } from "./CarePersonalSettingsPanel";
 import { CareSettingsPanel } from "./CareSettingsPanel";
+import { StoreSettingsPanel } from "./StoreSettingsContainer";
 import { tenantHomeStyles as s } from "./TenantHome.styles";
 import { TenantWorkShell } from "./TenantWorkShell";
 
@@ -296,6 +297,17 @@ export function TenantStoreDetailContainer({ storeId }: { storeId: string }) {
               </li>
             )}
           </ul>
+        </section>
+      )}
+      {!isLoggingOut && canChangeStoreSettings && (
+        <section
+          id="store-settings"
+          tabIndex={-1}
+          aria-labelledby="store-settings-heading"
+          {...stylex.props(s.settingsPanel)}
+        >
+          <h2 id="store-settings-heading">店舗設定</h2>
+          <StoreSettingsPanel storeId={storeId} />
         </section>
       )}
       {!isLoggingOut && canChangeStoreSettings && (

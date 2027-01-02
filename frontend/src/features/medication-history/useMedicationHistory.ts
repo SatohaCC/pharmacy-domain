@@ -18,7 +18,6 @@ import {
   fetchPatientMedicationUsageHistory,
   fetchPatientPrescriptionAudits,
   fetchPatientPrescriptionMatrix,
-  fetchPatientRemainingMedications,
   fetchPersonalSettings,
   fetchRevisions,
   fetchStoreEventTypes,
@@ -33,7 +32,6 @@ import {
   registerPatient,
   registerPatientLabResult,
   registerPatientPrescriptionAudit,
-  registerPatientRemainingMedication,
   searchMedicationHistoryByDrug,
   searchMedicationHistoryByText,
   searchPatients,
@@ -51,7 +49,6 @@ import type {
   RegisterLabResultInput,
   RegisterPatientInput,
   RegisterPrescriptionAuditInput,
-  RegisterRemainingMedicationInput,
   TextSearchCriteria,
   UpdatePatientProfileInput,
 } from "./schemas";
@@ -556,43 +553,6 @@ export function useRegisterPatientPrescriptionAudit() {
       patientRef: string;
       input: RegisterPrescriptionAuditInput;
     }) => registerPatientPrescriptionAudit(storeId, patientRef, input),
-    invalidateKeys: [historyKeys.all],
-  });
-}
-
-/** 残薬確認履歴（閲覧権限のある店舗横断・1ページ最大50件）を取得する。 */
-export function usePatientRemainingMedications(
-  storeId: string,
-  patientRef: string,
-  page: number,
-  enabled: boolean,
-  userId: string,
-  sessionRevision: string,
-) {
-  return useAppQuery({
-    queryKey: historyKeys.remainingMedications(storeId, patientRef, page, userId, sessionRevision),
-    queryFn: ({ signal }) =>
-      fetchPatientRemainingMedications(storeId, patientRef, { page, page_size: 50 }, signal),
-    enabled:
-      enabled && userId.length > 0 && storeId.trim().length > 0 && patientRef.trim().length > 0,
-    retry: false,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-  });
-}
-
-/** 受付に対する残薬確認を新規登録する。 */
-export function useRegisterPatientRemainingMedication() {
-  return useAppMutation({
-    mutationFn: ({
-      storeId,
-      patientRef,
-      input,
-    }: {
-      storeId: string;
-      patientRef: string;
-      input: RegisterRemainingMedicationInput;
-    }) => registerPatientRemainingMedication(storeId, patientRef, input),
     invalidateKeys: [historyKeys.all],
   });
 }

@@ -310,7 +310,7 @@
 - [患者氏名検索と患者選択方式の架空NSIPS取込で内部患者IDを露出せず操作できる](../frontend/e2e/medication-history.spec.ts)（762 行）
 - [患者詳細で3カラム表示・受付切替・新規受付・確定・閲覧専用・隠蔽404を確認する](../frontend/e2e/patient-detail.spec.ts)（11 行）
 - [患者一覧で選択店舗・当日来局既定・複合検索・新規患者登録・詳細タブ起動を確認する](../frontend/e2e/patient-list.spec.ts)（251 行）
-- [患者詳細タブの上限5件・個別閉じ・店舗切替/ログアウト部分失敗・離脱確認と非復元を検証する](../frontend/e2e/patient-list.spec.ts)（351 行）
+- [患者詳細タブの上限5件・個別閉じ・店舗切替/ログアウト部分失敗・離脱確認と非復元を検証する](../frontend/e2e/patient-list.spec.ts)（357 行）
 
 ## [view-todays-patients](pharmacy/05-pharmaceutical-care/use-cases/view-todays-patients.md)
 

@@ -464,13 +464,9 @@ describe("TenantConsoleShell", () => {
 
     const header = await screen.findByRole("banner");
     expect(within(header).getAllByRole("link")).toHaveLength(1);
-    const actions = await screen.findByRole("region", { name: "よく使う機能" });
-    expect(within(actions).queryByRole("link", { name: "薬歴業務" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "よく使う機能" })).toBeNull();
     await userEvent.setup().click(within(header).getByRole("button", { name: "法人 太郎" }));
     expect(within(header).getByRole("button", { name: "ログアウト" })).toBeVisible();
-    for (const name of ["研修・資格実績", "薬局認定", "管理画面"]) {
-      expect(within(actions).getByRole("link", { name })).toBeVisible();
-    }
   });
 
   it("ホーム導線: staff_id がない場合は研修・資格実績を表示しない", async () => {
@@ -495,8 +491,9 @@ describe("TenantConsoleShell", () => {
       </QueryProvider>,
     );
 
-    const actions = await screen.findByRole("region", { name: "よく使う機能" });
-    expect(within(actions).queryByRole("link", { name: "研修・資格実績" })).toBeNull();
+    await screen.findByRole("heading", { name: "法人ホーム" });
+    expect(screen.queryByRole("region", { name: "よく使う機能" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "研修・資格実績" })).toBeNull();
   });
 
   it("AC-01: 業務ルート間遷移ではサイドバーなし・単一ランドマークが維持される", async () => {

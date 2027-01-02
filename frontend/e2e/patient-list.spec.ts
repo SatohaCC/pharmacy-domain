@@ -319,7 +319,13 @@ test("患者一覧で選択店舗・当日来局既定・複合検索・新規�
       new RegExp(`/tenant/patients/${pastPatientRef}\\?storeId=${storeA}`),
     );
     await expect(page.getByRole("main")).toHaveAttribute("data-workspace-density", "wide");
-    await expect(page.getByRole("navigation", { name: "患者詳細タブ" })).toContainText("1/5");
+    await expect(page.getByRole("navigation", { name: "患者詳細タブ" })).toBeVisible();
+    await expect(
+      page.getByRole("banner").getByRole("navigation", { name: "患者詳細タブ" }),
+    ).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "患者詳細タブ" })).not.toContainText(
+      "開いている患者:",
+    );
     await expect(page.getByRole("region", { name: "患者プロフィール" })).toContainText("一覧 太郎");
     expect(await content.innerHTML()).not.toContain(patientId);
   });

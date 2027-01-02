@@ -334,13 +334,17 @@ describe("TenantConsoleShell 患者詳細タブ管理", () => {
       await user.click(within(row).getByRole("button", { name: patient.name }));
     }
     const tabNav = await screen.findByRole("navigation", { name: "患者詳細タブ" });
-    expect(within(tabNav).getByText("開いている患者: 5/5")).toBeVisible();
+    expect(
+      within(screen.getByRole("banner")).getByRole("navigation", { name: "患者詳細タブ" }),
+    ).toBeVisible();
+    expect(within(tabNav).getAllByRole("listitem")).toHaveLength(5);
+    expect(within(tabNav).queryByText(/開いている患者:/)).toBeNull();
     expect(tabNav.innerHTML).not.toContain("internal-patient-");
 
     // 同一患者の再選択は重複タブを作らない。
     const row1 = screen.getByRole("row", { name: /患者 1/ });
     await user.click(within(row1).getByRole("button", { name: "患者 1" }));
-    expect(within(tabNav).getByText("開いている患者: 5/5")).toBeVisible();
+    expect(within(tabNav).getAllByRole("listitem")).toHaveLength(5);
 
     // 6人目は上限案内を表示して開かない。
     pushMock.mockReset();
@@ -423,9 +427,7 @@ describe("TenantConsoleShell 患者詳細タブ管理", () => {
       "storeId=store-a",
       patientAt(1).ref,
     );
-    expect(await screen.findByRole("region", { name: "患者プロフィール" })).toHaveTextContent(
-      "患者 2",
-    );
+    expect(await screen.findByRole("heading", { level: 1, name: "患者 2" })).toBeVisible();
 
     navigateTo(
       view.rerender,
@@ -519,9 +521,7 @@ describe("TenantConsoleShell 患者詳細タブ管理", () => {
       "storeId=store-a",
       patientAt(2).ref,
     );
-    expect(await screen.findByRole("region", { name: "患者プロフィール" })).toHaveTextContent(
-      "患者 3",
-    );
+    expect(await screen.findByRole("heading", { level: 1, name: "患者 3" })).toBeVisible();
 
     // 店舗一覧へ移動して店舗Bへ切替 → 確認ポップアップ → キャンセル維持。
     navigateTo(view.rerender, "stores", "/tenant", "");
@@ -783,8 +783,8 @@ describe("TenantConsoleShell 患者詳細タブ管理", () => {
     );
 
     const replaceStateSpy = vi.spyOn(window.history, "replaceState");
-    const tabNav = screen.getByRole("navigation", { name: "患者詳細タブ" });
-    await user.click(within(tabNav).getByRole("link", { name: "患者一覧" }));
+    const header = screen.getByRole("banner");
+    await user.click(within(header).getByRole("link", { name: "患者一覧" }));
 
     releaseDetail();
     expect(await screen.findByRole("region", { name: "患者プロフィール" })).toBeVisible();
@@ -1061,9 +1061,9 @@ describe("TenantConsoleShell 患者詳細タブ管理", () => {
       "storeId=store-a",
       patientAt(0).ref,
     );
-    expect(await screen.findByRole("navigation", { name: "患者詳細タブ" })).toHaveTextContent(
-      "1/5",
-    );
+    const tabNavAfterDetail = await screen.findByRole("navigation", { name: "患者詳細タブ" });
+    expect(within(tabNavAfterDetail).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(tabNavAfterDetail).queryByText(/開いている患者:/)).toBeNull();
 
     // 1. TenantManageStoresContainer（「業務画面を開く」）
     navigateTo(view.rerender, "manageStores", "/tenant/manage/stores", "");
@@ -1085,6 +1085,8 @@ describe("TenantConsoleShell 患者詳細タブ管理", () => {
     await user.click(backLink);
     const dialog2 = await screen.findByRole("dialog", { name: "店舗を切り替えますか？" });
     await user.click(within(dialog2).getByRole("button", { name: "キャンセル" }));
-    expect(screen.getByRole("navigation", { name: "患者詳細タブ" })).toHaveTextContent("1/5");
+    expect(
+      within(screen.getByRole("navigation", { name: "患者詳細タブ" })).getAllByRole("listitem"),
+    ).toHaveLength(1);
   });
 });
