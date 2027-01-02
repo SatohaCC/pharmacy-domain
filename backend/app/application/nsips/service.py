@@ -715,6 +715,40 @@ class NsipsImportService:
             )
         return results
 
+    @staticmethod
+    def _legacy_file_id_from_name(parsed_name: ParsedNsipsFileName) -> NsipsFileId | None:
+        """旧パーサが先頭区切りを含めて保存していた file_id（例: _123 / -123）を返す。"""
+        separator = parsed_name.file_name[1:2]
+        if separator not in {"_", "-"} or "." in parsed_name.file_id:
+            return None
+        try:
+            return NsipsFileId.from_persisted(f"{separator}{parsed_name.file_id}")
+        except DomainValidationError:
+            return None
+
+    def _find_ledger_by_key_with_legacy(
+        self,
+        repo: NsipsImportFileRepository,
+        tenant_id: TenantId,
+        store: StoreId,
+        parsed_name: ParsedNsipsFileName,
+        operation: NsipsOperation,
+        *,
+        is_bulk: bool,
+    ) -> NsipsImportFile | None:
+        """新 file_id で照合し、未ヒット時のみ旧規約 file_id（先頭 _ / -）を照合する。"""
+        found = repo.get_nsips_import_file_by_key(
+            tenant_id, store, NsipsFileId(parsed_name.file_id), operation, is_bulk=is_bulk
+        )
+        if found is not None:
+            return found
+        legacy_file_id = self._legacy_file_id_from_name(parsed_name)
+        if legacy_file_id is None:
+            return None
+        return repo.get_nsips_import_file_by_key(
+            tenant_id, store, legacy_file_id, operation, is_bulk=is_bulk
+        )
+
     def _resolve_ledger_operation_and_existing(
         self,
         repo: NsipsImportFileRepository,
@@ -728,24 +762,23 @@ class NsipsImportService:
         同一 file_id の A_/U_/B_ を衝突させず独立に管理する。
         初回 B_ は適用済み A_ 登録があれば UPDATE、無ければ CREATE を選択する。
         """
-        file_id = NsipsFileId(parsed_name.file_id)
         if not parsed_name.is_bulk:
             operation = NsipsOperation(parsed_name.operation)
-            return operation, repo.get_nsips_import_file_by_key(
-                tenant_id, store, file_id, operation, is_bulk=False
+            return operation, self._find_ledger_by_key_with_legacy(
+                repo, tenant_id, store, parsed_name, operation, is_bulk=False
             )
-        existing_bulk_create = repo.get_nsips_import_file_by_key(
-            tenant_id, store, file_id, NsipsOperation.CREATE, is_bulk=True
+        existing_bulk_create = self._find_ledger_by_key_with_legacy(
+            repo, tenant_id, store, parsed_name, NsipsOperation.CREATE, is_bulk=True
         )
         if existing_bulk_create is not None:
             return NsipsOperation.CREATE, existing_bulk_create
-        existing_bulk_update = repo.get_nsips_import_file_by_key(
-            tenant_id, store, file_id, NsipsOperation.UPDATE, is_bulk=True
+        existing_bulk_update = self._find_ledger_by_key_with_legacy(
+            repo, tenant_id, store, parsed_name, NsipsOperation.UPDATE, is_bulk=True
         )
         if existing_bulk_update is not None:
             return NsipsOperation.UPDATE, existing_bulk_update
-        existing_a_create = repo.get_nsips_import_file_by_key(
-            tenant_id, store, file_id, NsipsOperation.CREATE, is_bulk=False
+        existing_a_create = self._find_ledger_by_key_with_legacy(
+            repo, tenant_id, store, parsed_name, NsipsOperation.CREATE, is_bulk=False
         )
         if existing_a_create is not None and existing_a_create.status is NsipsImportStatus.APPLIED:
             return NsipsOperation.UPDATE, None

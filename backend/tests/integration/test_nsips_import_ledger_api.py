@@ -3271,3 +3271,108 @@ def test_legacy_persisted_file_id_can_be_viewed_and_reprocessed(
     assert reprocessed.json()["file_id"] == legacy_file_id
     assert reprocessed.json()["status"] == "applied"
     assert reprocessed.json()["target_event_id"] is not None
+
+
+def test_legacy_prefixed_file_id_resend_is_idempotent_and_distinguishes_separator(
+    care: CareScenario,
+    store_access_db: Path,
+) -> None:
+    """旧規約 file_id（_123 / -123）の再送が冪等になり、区切り違いで誤衝突しないこと。"""
+    # 先に通常の A_123.json を登録して実イベントを用意する
+    seed = _post_json(
+        care.writer,
+        care.store_a,
+        receipt_id="RCPT-LEGACY-RESEND-123",
+        received_at="2026-02-01T10:00:00+09:00",
+        file_name="A_123seed.json",
+    )
+    assert seed.status_code == 200, seed.text
+    event_id = seed.json()["id"]
+    payload = json.dumps(
+        {
+            "format": "pharmacy-demo-nsips/v1",
+            "receiptId": "RCPT-LEGACY-RESEND-123",
+            "patientId": _PATIENT,
+            "receivedAt": "2026-02-01T10:00:00+09:00",
+        }
+    )
+
+    # DB に旧規約 file_id="_123" の applied 台帳行を直接投入する
+    legacy_ledger_id = "imp-legacy-resend-underscore"
+    engine = create_app_engine(str(store_access_db))
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                sa.insert(nsips_import_files_table).values(
+                    id=legacy_ledger_id,
+                    tenant_id="corp-a",
+                    store_id=care.store_a,
+                    file_name="A_123.json",
+                    file_id="_123",
+                    operation="create",
+                    status="applied",
+                    is_bulk=False,
+                    received_at="2026-02-01T01:00:00+00:00",
+                    received_at_utc="2026-02-01T01:00:00+00:00",
+                    raw_payload=payload,
+                    target_event_id=event_id,
+                    target_event_ids=[event_id],
+                    processed_at="2026-02-01T01:00:01+00:00",
+                    failure_reason=None,
+                    failure_code=None,
+                    failure_details=None,
+                    result_receipts=[
+                        {"receipt_id": "RCPT-LEGACY-RESEND-123", "event_id": event_id}
+                    ],
+                    retention_until=None,
+                    payload_format="json",
+                    patient_id=_PATIENT,
+                    recorded_by=care.writer_id,
+                )
+            )
+    finally:
+        engine.dispose()
+
+    before_ledgers = _ledger_count(store_access_db, care.store_a)
+    before_events = _event_count(store_access_db, care.store_a)
+
+    # 1. A_123.json 再送 -> 旧規約 "_123" にヒットして冪等返却（二重登録なし）
+    resend_underscore = _post_json(
+        care.writer,
+        care.store_a,
+        receipt_id="RCPT-LEGACY-RESEND-123",
+        received_at="2026-02-01T10:00:00+09:00",
+        file_name="A_123.json",
+    )
+    assert resend_underscore.status_code == 200, resend_underscore.text
+    assert resend_underscore.headers.get("X-Nsips-Import-File-Id") == legacy_ledger_id
+    assert resend_underscore.json()["id"] == event_id
+    assert _ledger_count(store_access_db, care.store_a) == before_ledgers
+    assert _event_count(store_access_db, care.store_a) == before_events
+
+    # 2. A-123.json（区切り違い）は "_123" に誤衝突せず独立台帳として登録される
+    hyphen = _post_json(
+        care.writer,
+        care.store_a,
+        receipt_id="RCPT-LEGACY-HYPHEN-123",
+        received_at="2026-02-01T10:00:00+09:00",
+        file_name="A-123.json",
+    )
+    assert hyphen.status_code == 200, hyphen.text
+    assert hyphen.headers.get("X-Nsips-Import-File-Id") != legacy_ledger_id
+
+    # 3. 適用済み旧行 "_123" がある状態で B_123.json -> update / is_bulk=True になる
+    bulk_after_legacy = _post_json(
+        care.writer,
+        care.store_a,
+        receipt_id="RCPT-LEGACY-RESEND-123",
+        received_at="2026-02-01T11:00:00+09:00",
+        file_name="B_123.json",
+    )
+    assert bulk_after_legacy.status_code == 200, bulk_after_legacy.text
+    bulk_id = bulk_after_legacy.headers.get("X-Nsips-Import-File-Id")
+    assert bulk_id
+    bulk_ledger = _get_ledger(care, bulk_id)
+    assert bulk_ledger["operation"] == "update"
+    assert bulk_ledger["is_bulk"] is True
+    assert bulk_ledger["target_event_id"] == event_id

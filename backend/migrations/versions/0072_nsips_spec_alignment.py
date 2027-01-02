@@ -70,32 +70,28 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """5列一意制約・新 CHECK 制約を外し、旧値・4列一意制約へ戻して is_bulk 列を削除する。"""
+    bind = op.get_bind()
+    conflict = bind.execute(
+        sa.text(
+            "SELECT 1 FROM nsips_import_files "
+            "WHERE is_bulk = TRUE "
+            "GROUP BY tenant_id, store_id, file_id "
+            "HAVING COUNT(*) > 1 "
+            "LIMIT 1"
+        )
+    ).first()
+    if conflict is not None:
+        raise RuntimeError(
+            "downgrade不可: 同一 file_id に is_bulk=TRUE の create/update 両行が共存しているため "
+            "0071 形式へ無損失復元できません。"
+        )
+
     with op.batch_alter_table("nsips_import_files") as batch_op:
         batch_op.drop_constraint("uq_nsips_import_files_idempotency", type_="unique")
         batch_op.drop_constraint("ck_nsips_import_files_operation", type_="check")
         batch_op.drop_constraint("ck_nsips_import_files_status", type_="check")
 
-    op.execute(
-        sa.text(
-            "UPDATE nsips_import_files "
-            "SET operation = 'bulk' "
-            "WHERE operation = 'create' AND is_bulk = TRUE"
-        )
-    )
-    op.execute(
-        sa.text(
-            "UPDATE nsips_import_files "
-            "SET operation = 'bulk' "
-            "WHERE operation = 'update' AND is_bulk = TRUE "
-            "AND NOT EXISTS ("
-            "  SELECT 1 FROM nsips_import_files AS b "
-            "  WHERE b.tenant_id = nsips_import_files.tenant_id "
-            "    AND b.store_id = nsips_import_files.store_id "
-            "    AND b.file_id = nsips_import_files.file_id "
-            "    AND b.operation = 'bulk'"
-            ")"
-        )
-    )
+    op.execute(sa.text("UPDATE nsips_import_files SET operation = 'bulk' WHERE is_bulk = TRUE"))
     op.execute(
         sa.text(
             "UPDATE nsips_import_files "

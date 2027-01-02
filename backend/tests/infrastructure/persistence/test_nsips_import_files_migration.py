@@ -387,3 +387,86 @@ def test_migration_0071_to_0072_aligns_nsips_enums_and_is_bulk_and_round_trips(
             assert "is_bulk" in columns_reup
     finally:
         engine_reup.dispose()
+
+
+def test_migration_0072_downgrade_fails_explicitly_when_bulk_create_and_update_coexist(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """0072 で同一 file_id に is_bulk=TRUE の create/update が共存時は downgrade を拒否する。"""
+    db_path = tmp_path / "nsips_0072_coexist_downgrade.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    cfg = Config(str(_ALEMBIC_INI))
+
+    command.upgrade(cfg, "head")
+    engine = create_app_engine(str(db_path))
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                sa.text(
+                    "INSERT INTO corporations "
+                    "(id, corporation_key, category, name, representative_name, address, "
+                    "status, usage_status, created_at, updated_at) "
+                    "VALUES ('corp-1', 'ABC123', 'corporation', 'テスト法人', '', '', "
+                    "'active', 'active', "
+                    "'2026-01-01T00:00:00+00:00', '2026-01-01T00:00:00+00:00')"
+                )
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO stores "
+                    "(id, corporation_id, name, business_status, system_input_status, "
+                    "created_at, updated_at) "
+                    "VALUES ('store-1', 'corp-1', 'テスト店舗', 'open', 'enabled', "
+                    "'2026-01-01T00:00:00+00:00', '2026-01-01T00:00:00+00:00')"
+                )
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO auth_users "
+                    "(id, email, login_id, display_name, affiliation_type, tenant_id, status, "
+                    "password_hash, created_at, updated_at, "
+                    "must_change_password, token_version) "
+                    "VALUES ('user-1', NULL, 'tester-1', 'テスト職員', 'tenant', 'corp-1', "
+                    "'active', 'hash', "
+                    "'2026-01-01T00:00:00+00:00', '2026-01-01T00:00:00+00:00', 0, 0)"
+                )
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO nsips_import_files "
+                    "(id, tenant_id, store_id, file_name, file_id, operation, status, is_bulk, "
+                    "received_at, received_at_utc, raw_payload, target_event_ids, recorded_by) "
+                    "VALUES "
+                    "('imp-bc', 'corp-1', 'store-1', 'B_500.json', '500', "
+                    "'create', 'applied', 1, '2026-02-01T01:00:00+00:00', "
+                    "'2026-02-01T01:00:00+00:00', 'raw-bc', '[]', 'user-1'), "
+                    "('imp-bu', 'corp-1', 'store-1', 'B_500.json', '500', "
+                    "'update', 'applied', 1, '2026-02-01T01:01:00+00:00', "
+                    "'2026-02-01T01:01:00+00:00', 'raw-bu', '[]', 'user-1')"
+                )
+            )
+    finally:
+        engine.dispose()
+
+    with pytest.raises(RuntimeError, match="無損失復元できません"):
+        command.downgrade(cfg, "0071_nsips_import_failure_snapshot")
+
+    # 失敗後も is_bulk 列と両行が壊れずに維持されていること
+    engine_after = create_app_engine(str(db_path))
+    try:
+        with engine_after.connect() as conn:
+            columns = {col["name"] for col in sa.inspect(conn).get_columns("nsips_import_files")}
+            assert "is_bulk" in columns
+            rows = {
+                row.id: (row.operation, bool(row.is_bulk))
+                for row in conn.execute(
+                    sa.text("SELECT id, operation, is_bulk FROM nsips_import_files")
+                )
+            }
+            assert rows == {
+                "imp-bc": ("create", True),
+                "imp-bu": ("update", True),
+            }
+    finally:
+        engine_after.dispose()
