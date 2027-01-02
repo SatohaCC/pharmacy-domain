@@ -1797,6 +1797,17 @@ care_patient_external_ids_table = Table(
     CheckConstraint("kind IN ('insurance', 'rececon')", name="ck_care_patient_external_ids_kind"),
 )
 
+Index(
+    "uq_care_patient_external_ids_insurance",
+    care_patient_external_ids_table.c.tenant_id,
+    care_patient_external_ids_table.c.kind,
+    care_patient_external_ids_table.c.ref_a,
+    care_patient_external_ids_table.c.ref_b,
+    unique=True,
+    sqlite_where=sa.text("kind = 'insurance'"),
+    postgresql_where=sa.text("kind = 'insurance'"),
+)
+
 medication_revision_records_table = Table(
     "medication_revision_records",
     metadata,
