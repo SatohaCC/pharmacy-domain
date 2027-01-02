@@ -162,9 +162,9 @@ test("患者一覧で店舗を切り替え、患者詳細を開いて新規患�
     await page.goForward();
     await expect(page).toHaveURL(listUrl(storeB));
     await expect(patientRow.getByRole("cell", { name: "0件" })).toBeVisible();
-    await page.getByRole("link", { name: "患者一覧", exact: true }).click();
-    await expect(page).toHaveURL(listPath);
-    await expect(storeSelect).not.toHaveText("利用可能な店舗を選択");
+    await page.getByRole("banner").getByRole("link", { name: "患者一覧", exact: true }).click();
+    await expect(page).toHaveURL(listUrl(storeA));
+    await expect(storeSelect).toHaveText(/一覧検証A店/);
   });
 
   await test.step("複合検索から内部IDを表示せず患者詳細を開く", async () => {

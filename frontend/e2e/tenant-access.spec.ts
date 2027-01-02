@@ -248,7 +248,8 @@ test("TC-02: 利用可能店舗 0件・1件・2件のロール別ログイン直
   await expect(page.getByRole("heading", { name: "遷移店舗1" })).toBeVisible();
   await page.getByRole("link", { name: "トップページ" }).click();
   await page.waitForURL("**/tenant/stores");
-  await expect(page.getByText("遷移店舗1")).toBeVisible();
+  const stores = page.getByRole("region", { name: "利用可能な店舗", exact: true });
+  await expect(stores.getByText(/遷移店舗1/)).toBeVisible();
   await page
     .getByRole("region", { name: "よく使う機能" })
     .getByRole("button", { name: "ログアウト" })
@@ -259,6 +260,7 @@ test("TC-02: 利用可能店舗 0件・1件・2件のロール別ログイン直
   await loginAsTenant(multiTenant.corporationKey, "route-two-su", multiTenant.password);
   await completeForcePasswordChange();
   await page.waitForURL("**/tenant");
-  await expect(page.getByText("遷移店舗1")).toBeVisible();
-  await expect(page.getByText("遷移店舗2")).toBeVisible();
+  const homeStores = page.getByRole("region", { name: "利用可能な店舗一覧" });
+  await expect(homeStores.getByText(/遷移店舗1/)).toBeVisible();
+  await expect(homeStores.getByText(/遷移店舗2/)).toBeVisible();
 });
