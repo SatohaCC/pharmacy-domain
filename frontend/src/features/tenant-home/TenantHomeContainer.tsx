@@ -126,15 +126,6 @@ export function TenantHomeContainer() {
           isLoggingOut={isLoggingOut || logout.isPending}
           onLogout={handleLogout}
         />
-        {tenantConsole?.logoutErrorMessage && (
-          <Alert
-            tone="error"
-            onDismiss={tenantConsole.onDismissLogoutError}
-            dismissLabel="ログアウトエラーを閉じる"
-          >
-            {tenantConsole.logoutErrorMessage}
-          </Alert>
-        )}
         <section aria-labelledby="corp-admin-menu-heading" {...stylex.props(s.section)}>
           <h2 id="corp-admin-menu-heading">法人管理メニュー</h2>
           <div {...stylex.props(s.headerActions)}>
@@ -186,15 +177,6 @@ export function TenantHomeContainer() {
       onLogout={handleLogout}
     >
       {logout.errorMessage && <Alert tone="error">{logout.errorMessage}</Alert>}
-      {tenantConsole?.logoutErrorMessage && (
-        <Alert
-          tone="error"
-          onDismiss={tenantConsole.onDismissLogoutError}
-          dismissLabel="ログアウトエラーを閉じる"
-        >
-          {tenantConsole.logoutErrorMessage}
-        </Alert>
-      )}
       {landing && (
         <TenantHomeActions
           showLogout={tenantConsole === null}

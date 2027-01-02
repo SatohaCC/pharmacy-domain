@@ -274,10 +274,8 @@ export function TenantConsoleShell({ children }: TenantConsoleShellProps) {
             canOpenTraining,
             activeStoreId,
             isLoggingOut,
-            logoutErrorMessage: logoutMutation.errorMessage,
             onLogout: handleLogout,
             onSelectStore: setActiveStoreId,
-            onDismissLogoutError: handleDismissLogoutError,
             handleSessionExpired,
           }
         : null,
@@ -286,12 +284,10 @@ export function TenantConsoleShell({ children }: TenantConsoleShellProps) {
       activeStoreId,
       canOpenTraining,
       displayUser,
-      handleDismissLogoutError,
       handleLogout,
       handleSessionExpired,
       hasAccessibleStores,
       isLoggingOut,
-      logoutMutation.errorMessage,
     ],
   );
 
@@ -350,6 +346,16 @@ export function TenantConsoleShell({ children }: TenantConsoleShellProps) {
         pathname={pathname}
         userDisplayName={displayUser.display_name}
       >
+        {logoutMutation.errorMessage && (
+          <Alert
+            tone="error"
+            role="alert"
+            onDismiss={handleDismissLogoutError}
+            dismissLabel="ログアウトエラーを閉じる"
+          >
+            {logoutMutation.errorMessage}
+          </Alert>
+        )}
         {children}
       </TenantConsoleChrome>
     </TenantConsoleContext.Provider>

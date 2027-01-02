@@ -154,14 +154,6 @@ function LogoutControlChild() {
   if (!tenantConsole) return null;
   return (
     <div>
-      {tenantConsole.logoutErrorMessage && (
-        <div role="alert">
-          {tenantConsole.logoutErrorMessage}
-          <button type="button" onClick={tenantConsole.onDismissLogoutError}>
-            ログアウトエラーを閉じる
-          </button>
-        </div>
-      )}
       <button type="button" disabled={tenantConsole.isLoggingOut} onClick={tenantConsole.onLogout}>
         {tenantConsole.isLoggingOut ? "ログアウト中…" : "ログアウト"}
       </button>
@@ -802,7 +794,7 @@ describe("TenantConsoleShell", () => {
     render(
       <QueryProvider>
         <TenantConsoleShell>
-          <LogoutControlChild />
+          <div>患者一覧</div>
         </TenantConsoleShell>
       </QueryProvider>,
     );
@@ -811,7 +803,8 @@ describe("TenantConsoleShell", () => {
     expect(replaceMock).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole("button", { name: "再試行" }));
-    expect(await screen.findByRole("button", { name: "ログアウト" })).toBeVisible();
+    const header = await screen.findByRole("banner");
+    await user.click(within(header).getByRole("button", { expanded: false }));
 
     await user.click(screen.getByRole("button", { name: "ログアウト" }));
     expect(await screen.findByRole("alert")).toBeVisible();
