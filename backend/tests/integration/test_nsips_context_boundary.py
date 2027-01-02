@@ -46,7 +46,6 @@ _RETAINED_MH_NSIPS_TYPES: dict[str, tuple[str, ...]] = {
     "value_objects.py": ("NsipsChangePolicy", "NsipsDifferenceConfirmation"),
 }
 _MOVED_SERVICE_METHODS = (
-    "import_reception",
     "import_csv_reception",
     "get_nsips_import_file",
     "reprocess_nsips_import_file",
@@ -248,9 +247,7 @@ def test_ac02_filename_parser_in_infrastructure_and_application_has_protocols_on
     assert "ReceptionFileNameParser" not in reception_classes, (
         "application/nsips/reception.py に既定パーサ実装が残っています。"
     )
-    assert {"ParsedNsipsFileName", "NsipsFileNameParser", "ReceptionParser", "NsipsCsvParser"} <= (
-        reception_classes
-    )
+    assert {"ParsedNsipsFileName", "NsipsFileNameParser", "NsipsCsvParser"} <= reception_classes
 
     infra_imports = _imported_modules(infra_filename)
     assert not any(mod.startswith("app.application.medication_history") for mod in infra_imports), (

@@ -78,54 +78,20 @@ flowchart TD
 
 ## 外部連携：NSIPS受付番号と受信履歴・差分確認
 
-### 検証用の架空 NSIPS 受付
+### 検証用の架空 NSIPS 受付（CSV）
 
-薬歴業務画面で店舗と対象患者を患者選択UI（本日の患者一覧または患者氏名検索）で選び、次の JSON を「架空のNSIPS受付データ」に貼り付ける。「架空の受付を取り込む」で処方箋受付を選択し、「記載内容」に入力して下書きを保存できる。
+NSIPS の取込経路は **CSV のみ** に一本化している。実ベンダーの NSIPS CSV 列仕様は契約後でないと確定しないため、`VersionedNsipsCsvParser` + `NsipsCsvLayout` を差し替え境界とし、検証・デモ・E2E では明示的に分離された検証用 21 列レイアウト（`DEMO_NSIPS_CSV_LAYOUT`）を使う。
 
-```json
-{
-  "file_name": "A_20260101-0001.json",
-  "patient": {
-    "insurance_symbol": "1234",
-    "insurance_number": "567890",
-    "name": "山田 太郎",
-    "kana": "ヤマダ タロウ",
-    "date_of_birth": "1980-04-01",
-    "sex": "male",
-    "address": "東京都千代田区千代田1-1"
-  },
-  "prescription": {
-    "institution_name": "サンプル内科クリニック",
-    "department_name": "内科",
-    "prescriber_name": "佐藤 花子",
-    "prescription_date": "2026-01-01",
-    "dispensing_date": "2026-01-01",
-    "rp_groups": [
-      {
-        "rp_number": 1,
-        "dosage_form_code": "1",
-        "usage_name": "1日3回 毎食後",
-        "dispensing_quantity": 14,
-        "drugs": [
-          {
-            "drug_code": "620000001",
-            "drug_name": "アムロジピン錠5mg",
-            "dosage": "1錠",
-            "days_supply": 14
-          }
-        ]
-      }
-    ]
-  },
-  "billing": {
-    "points": []
-  }
-}
+薬歴業務画面で店舗を選び、次の CSV を「架空のNSIPS受付データ」に貼り付ける。「架空の受付を取り込む」で処方箋受付を選択し、「記載内容」に入力して下書きを保存できる。
+
+```csv
+rececon_patient_id,patient_name,patient_name_kana,birth_date,sex,insurance_symbol,insurance_number,address,receipt_id,received_at,institution_name,department_name,prescriber_name,prescription_date,drug_code,drug_name,dosage,dose_per_time,frequency_per_day,days,dispensed_quantity
+R001,山田 太郎,ヤマダ タロウ,1980-04-01,male,1234,567890,東京都千代田区千代田1-1,RCPT-20260101-0001,2026-01-01T10:00:00+09:00,サンプル内科クリニック,内科,佐藤 花子,2026-01-01,620000001,アムロジピン錠5mg,1錠,1,3,14,42
 ```
 
-UTF-8 の構造化 JSON で、`file_name` が必須、`patient`・`prescription` は `create` / `update` で必須（`delete` では不要、欠落時は台帳に `status="failed"` を記録して HTTP 201 + `NsipsIngestResponse` で返す）。未知キーや旧 `pharmacy-demo-nsips/v1` 形式は HTTP 422、ファイル名不正は `NSIPS_INVALID_FILENAME`（HTTP 400）で拒否する。患者突合は `(insurance_symbol, insurance_number)`（法人スコープ内）で行い、同一内容で適用済みの再送は `already_applied=true` で無変更応答する。確定済み受付の `update` 時は店舗設定の `NsipsChangePolicy`（`REOPEN` / `KEEP_COMPLETED`）に従って遷移し、`delete` は物理削除せず論理取消を行う。
+API 入口は `POST /api/tenant/medication-history/stores/{store_id}/nsips-csv-import`（`payload` 必須、`file_name` 任意）。`file_name` 指定時は先頭文字（`A`/`U`/`B`/`D`）に従って作成・更新・論理取消を行い、不正なファイル名は `NSIPS_INVALID_FILENAME`（HTTP 400）、未登録列数や形式不正は HTTP 422（`NSIPS_CSV_UNSUPPORTED_COLUMNS` / `NSIPS_CSV_INVALID`）で拒否し台帳へ失敗を記録する。患者突合は `(insurance_symbol, insurance_number)`（法人スコープ内）で行い、確定済み受付の内容変更は店舗設定の `NsipsChangePolicy`（`REOPEN` / `KEEP_COMPLETED`）に従って遷移する。
 
-この取込は受付から薬歴を記載する流れの確認に使う。実機接続、処方・調剤明細の取込、再受信時の差分更新は別工程とする。実フォーマットが分かったら、共通の受付データに変換するパーサーとその登録を差し替える。
+この取込は受付から薬歴を記載する流れの確認に使う。実機接続や実ベンダーの列仕様は、契約後に `NsipsCsvLayout` を追加して差し替える。
 
 - **受付番号保持のマイグレーション往復**: 受付番号の保持（`source_receipt_id`）はマイグレーション `0056` で追加される。`0056` より前へ downgrade すると保持済みの受付番号は失われ、upgrade し直しても復元されない。同じ受付番号の再取込が二重作成になるため、データがある状態で `0056` より前へ戻さないこと。
 

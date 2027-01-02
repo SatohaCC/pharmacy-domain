@@ -1,6 +1,5 @@
 """NSIPS 取込・台帳閲覧・再処理のユースケース。"""
 
-import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
@@ -21,13 +20,11 @@ from app.application.nsips.contracts import (
     NsipsCsvReceiptResult,
     NsipsImportFileView,
     NsipsImportStatusLiteral,
-    NsipsIngestResponse,
     NsipsOperationLiteral,
     nsips_import_file_id_context,
 )
 from app.application.nsips.ports import (
     NsipsActorContext,
-    NsipsAppliedEventSummary,
     NsipsImportFileRepository,
     NsipsUnitOfWork,
     NsipsUnitOfWorkFactory,
@@ -39,7 +36,6 @@ from app.application.nsips.reception import (
     NsipsFileNameParser,
     ParsedNsipsCsv,
     ParsedNsipsFileName,
-    ReceptionParser,
 )
 from app.application.tenant_access.contracts import (
     TenantOperationLiteral,
@@ -55,16 +51,6 @@ from app.domain.nsips.identifiers import NsipsImportFileId
 from app.domain.nsips.primitives import NsipsFailureReason, NsipsFileId, NsipsFileName
 from app.domain.nsips.value_objects import NsipsImportStatus, NsipsOperation
 from app.domain.store.identifiers import StoreId
-
-
-def _canonical_json_equal(left: str, right: str) -> bool:
-    """空白やキー順の差を無視して 2 つの JSON 文字列が論理的に同一か判定する。"""
-    if left == right:
-        return True
-    try:
-        return bool(json.loads(left) == json.loads(right))
-    except ValueError:
-        return False
 
 
 def _deny() -> ApplicationAuthorizationError:
@@ -194,14 +180,12 @@ class NsipsImportService:
         uow: NsipsUnitOfWorkFactory,
         clock: Clock,
         ids: IdGenerator,
-        parser: ReceptionParser,
         csv_parser: NsipsCsvParser,
         file_name_parser: NsipsFileNameParser,
     ) -> None:
         self._uow = uow
         self._clock = clock
         self._ids = ids
-        self._parser = parser
         self._csv_parser = csv_parser
         self._file_name_parser = file_name_parser
 
@@ -216,345 +200,6 @@ class NsipsImportService:
                 yield uow, ctx, now
         except DomainError as exc:
             raise from_domain_error(exc) from exc
-
-    def import_reception(
-        self,
-        actor_id: str,
-        tenant_id: str,
-        store_id: str,
-        file_name: str,
-        raw_payload: str,
-    ) -> NsipsIngestResponse:
-        try:
-            return self._import_reception_once(
-                actor_id, tenant_id, store_id, file_name, raw_payload
-            )
-        except ApplicationConflictError as exc:
-            if exc.code != "NSIPS_IMPORT_CONFLICT":
-                raise
-            return self._replay_reception_after_conflict(
-                actor_id, tenant_id, store_id, file_name, raw_payload, cause=exc
-            )
-
-    def _import_reception_once(
-        self,
-        actor_id: str,
-        tenant_id: str,
-        store_id: str,
-        file_name: str,
-        raw_payload: str,
-    ) -> NsipsIngestResponse:
-        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
-            store = StoreId.parse(store_id)
-            _require_store(uow, ctx, store, "medication_history_write", now)
-            parsed_name = self._file_name_parser.parse(file_name)
-            repo = uow.nsips_import_files
-            effective_operation, existing_ledger = self._resolve_ledger_operation_and_existing(
-                repo, ctx.tenant_id, store, parsed_name
-            )
-            op_literal = cast(NsipsOperationLiteral, effective_operation.value)
-            if existing_ledger is not None and existing_ledger.status is NsipsImportStatus.APPLIED:
-                event = self._applied_ledger_event(uow, ctx, store, existing_ledger)
-                if _canonical_json_equal(existing_ledger.raw_payload, raw_payload):
-                    nsips_import_file_id_context.set(existing_ledger.id.value)
-                    return NsipsIngestResponse(
-                        file_id=parsed_name.file_id,
-                        operation=op_literal,
-                        status="applied",
-                        reception_id=event.event_id.value if event is not None else None,
-                        patient_id=event.patient_id.value if event is not None else None,
-                        already_applied=True,
-                    )
-                # 適用済み台帳の原本証跡（INV-E1）を上書きせず競合として拒否する。
-                raise ApplicationConflictError(
-                    "適用済みの同一ファイルID・操作に対して異なる内容が再送されました。",
-                    code="NSIPS_ALREADY_APPLIED_CONFLICT",
-                    details={"import_file_id": existing_ledger.id.value},
-                )
-            if existing_ledger is not None and existing_ledger.status is NsipsImportStatus.FAILED:
-                # 失敗済み台帳への再送は原本不変で再処理しない（CSV 側方針に統一、#1078 / #1079）。
-                nsips_import_file_id_context.set(existing_ledger.id.value)
-                reason = (
-                    existing_ledger.failure_reason.value
-                    if existing_ledger.failure_reason is not None
-                    else "受付データの検証に失敗しました。"
-                )
-                return NsipsIngestResponse(
-                    file_id=parsed_name.file_id,
-                    operation=op_literal,
-                    status="failed",
-                    error_text=reason,
-                )
-            ledger = self._new_import_ledger(
-                uow,
-                ctx,
-                now,
-                store,
-                parsed_name,
-                raw_payload,
-                operation=effective_operation,
-                payload_format="json",
-            )
-            return self._execute_json_ledger(
-                uow,
-                ctx,
-                now,
-                store,
-                parsed_name,
-                ledger,
-                raw_payload,
-            )
-
-    def _execute_json_ledger(
-        self,
-        uow: NsipsUnitOfWork,
-        ctx: NsipsActorContext,
-        now: AwareDatetime,
-        store: StoreId,
-        parsed_name: ParsedNsipsFileName,
-        ledger: NsipsImportFile,
-        raw_payload: str,
-    ) -> NsipsIngestResponse:
-        repo = uow.nsips_import_files
-        op_literal = cast(NsipsOperationLiteral, ledger.operation.value)
-        try:
-            with uow.nested_transaction():
-                event, target_ids, result_pairs = self._apply_json_operation(
-                    uow, ctx, now, store, parsed_name.file_id, raw_payload, ledger
-                )
-        except _NsipsTargetNotFoundError:
-            reason = _NSIPS_TARGET_NOT_FOUND_MESSAGE
-            self._record_import_failure(
-                uow,
-                ledger,
-                reason,
-                now,
-                code="NSIPS_TARGET_RECEPTION_NOT_FOUND",
-                kind="not_found",
-            )
-            uow.commit()
-            nsips_import_file_id_context.set(ledger.id.value)
-            return NsipsIngestResponse(
-                file_id=parsed_name.file_id,
-                operation=op_literal,
-                status="failed",
-                error_text=reason,
-            )
-        except (
-            ApplicationValidationError,
-            ApplicationConflictError,
-            ApplicationNotFoundError,
-            DomainError,
-        ) as exc:
-            app_exc = from_domain_error(exc) if isinstance(exc, DomainError) else exc
-            if not isinstance(
-                app_exc,
-                (ApplicationValidationError, ApplicationConflictError, ApplicationNotFoundError),
-            ):
-                raise app_exc from exc
-            if (
-                isinstance(app_exc, ApplicationConflictError)
-                and app_exc.code == "NSIPS_IMPORT_CONFLICT"
-            ):
-                raise app_exc from exc
-            reason = (
-                app_exc.message
-                if isinstance(app_exc, ApplicationValidationError)
-                else _nsips_failure_reason(app_exc)
-            )
-            self._record_import_failure(
-                uow,
-                ledger,
-                reason[:500],
-                now,
-                code=app_exc.code,
-                kind=_nsips_failure_kind(app_exc),
-            )
-            uow.commit()
-            nsips_import_file_id_context.set(ledger.id.value)
-            return NsipsIngestResponse(
-                file_id=parsed_name.file_id,
-                operation=op_literal,
-                status="failed",
-                error_text=reason,
-            )
-        updated_ledger = ledger.mark_applied(
-            processed_at=now,
-            target_event_id=event.event_id,
-            target_event_ids=target_ids,
-            result_receipts=result_pairs,
-        )
-        repo.update_nsips_import_file(updated_ledger)
-        uow.commit()
-        nsips_import_file_id_context.set(ledger.id.value)
-        return NsipsIngestResponse(
-            file_id=parsed_name.file_id,
-            operation=op_literal,
-            status="applied",
-            reception_id=event.event_id.value,
-            patient_id=event.patient_id.value,
-            already_applied=False,
-        )
-
-    def _replay_reception_after_conflict(
-        self,
-        actor_id: str,
-        tenant_id: str,
-        store_id: str,
-        file_name: str,
-        raw_payload: str,
-        *,
-        cause: ApplicationConflictError,
-    ) -> NsipsIngestResponse:
-        with self._operation(actor_id, tenant_id) as (uow, ctx, _now):
-            store = StoreId.parse(store_id)
-            _require_store(uow, ctx, store, "medication_history_write", _now)
-            parsed_name = self._file_name_parser.parse(file_name)
-            _, ledger = self._resolve_ledger_operation_and_existing(
-                uow.nsips_import_files, ctx.tenant_id, store, parsed_name
-            )
-            if ledger is None or ledger.status is not NsipsImportStatus.APPLIED:
-                raise cause
-            event = self._applied_ledger_event(uow, ctx, store, ledger)
-            if not _canonical_json_equal(ledger.raw_payload, raw_payload):
-                raise ApplicationConflictError(
-                    "適用済みの同一ファイルID・操作に対して異なる内容が再送されました。",
-                    code="NSIPS_ALREADY_APPLIED_CONFLICT",
-                    details={"import_file_id": ledger.id.value},
-                )
-            nsips_import_file_id_context.set(ledger.id.value)
-            return NsipsIngestResponse(
-                file_id=parsed_name.file_id,
-                operation=cast(NsipsOperationLiteral, ledger.operation.value),
-                status="applied",
-                reception_id=event.event_id.value if event is not None else None,
-                patient_id=event.patient_id.value if event is not None else None,
-                already_applied=True,
-            )
-
-    def _apply_json_operation(
-        self,
-        uow: NsipsUnitOfWork,
-        ctx: NsipsActorContext,
-        now: AwareDatetime,
-        store: StoreId,
-        file_id: str,
-        payload: str,
-        ledger: NsipsImportFile,
-    ) -> tuple[NsipsAppliedEventSummary, tuple[CareEventId, ...], tuple[tuple[str, str], ...]]:
-        """構造化 JSON の操作を適用し、代表イベント・対象集合・受付別結果を返す。"""
-        as_of = now.value.astimezone(JAPAN_TIME).date()
-        parsed = self._parser.parse(payload, as_of=as_of)
-        gateway = uow.care_receptions
-        operation = ledger.operation
-        if operation is NsipsOperation.DELETE:
-            summary = gateway.find_reception_by_file_id(ctx.tenant_id, store, file_id)
-            if summary is None:
-                raise _NsipsTargetNotFoundError
-            newer_event_id = uow.nsips_import_files.find_newer_applied_target(
-                ctx.tenant_id,
-                store,
-                file_id,
-                as_of,
-                summary.patient_id,
-                received_at=ledger.received_at,
-                ledger_id=ledger.id,
-            )
-            if newer_event_id is not None:
-                newer_summary = gateway.get_event_summary(ctx.tenant_id, store, newer_event_id)
-                if newer_summary is not None:
-                    return (
-                        newer_summary,
-                        (newer_summary.event_id,),
-                        ((file_id, newer_summary.event_id.value),),
-                    )
-            unlinked = gateway.unlink_json_registration_targets(
-                tenant_id=ctx.tenant_id,
-                store_id=store,
-                actor_user_id=ctx.user.id,
-                now=now,
-                ids=self._ids,
-                target_ids=(summary.event_id,),
-                fallback_receipt_id=file_id,
-            )
-            if unlinked is None:
-                raise _NsipsTargetNotFoundError
-            return unlinked
-        if parsed.patient is None or parsed.prescription is None:
-            raise ApplicationValidationError("patient と prescription は必須です。")
-        if parsed.prescription.dispensing_date > as_of:
-            raise ApplicationValidationError("未来の調剤年月日は指定できません。")
-        if operation is NsipsOperation.UPDATE:
-            summary = gateway.find_reception_by_file_id(ctx.tenant_id, store, file_id)
-            if summary is None:
-                raise _NsipsTargetNotFoundError
-            reception_date = parsed.prescription.dispensing_date
-            newer_event_id = uow.nsips_import_files.find_newer_applied_target(
-                ctx.tenant_id,
-                store,
-                file_id,
-                reception_date,
-                summary.patient_id,
-                received_at=ledger.received_at,
-                ledger_id=ledger.id,
-            )
-            if newer_event_id is not None:
-                newer_summary = gateway.get_event_summary(ctx.tenant_id, store, newer_event_id)
-                if newer_summary is not None:
-                    return (
-                        newer_summary,
-                        (newer_summary.event_id,),
-                        ((file_id, newer_summary.event_id.value),),
-                    )
-            updated = gateway.update_json_reception(
-                tenant_id=ctx.tenant_id,
-                store_id=store,
-                actor_user_id=ctx.user.id,
-                now=now,
-                ids=self._ids,
-                event_id=summary.event_id,
-                file_id=file_id,
-                payload=parsed,
-            )
-            return updated, (updated.event_id,), ((file_id, updated.event_id.value),)
-        existing = gateway.find_reception_by_file_id(ctx.tenant_id, store, file_id)
-        if existing is not None:
-            # B_ 先着適用後の新規 A_ は received_at が新しくても上書きしない（#1078 AC-04）。
-            if not ledger.is_bulk and self._has_applied_bulk_ledger(
-                uow.nsips_import_files, ctx.tenant_id, store, ledger.file_id
-            ):
-                return (
-                    existing,
-                    (existing.event_id,),
-                    ((file_id, existing.event_id.value),),
-                )
-            newer_event_id = uow.nsips_import_files.find_newer_applied_target(
-                ctx.tenant_id,
-                store,
-                file_id,
-                parsed.prescription.dispensing_date,
-                existing.patient_id,
-                received_at=ledger.received_at,
-                ledger_id=ledger.id,
-            )
-            if newer_event_id is not None:
-                newer_summary = gateway.get_event_summary(ctx.tenant_id, store, newer_event_id)
-                if newer_summary is not None:
-                    return (
-                        newer_summary,
-                        (newer_summary.event_id,),
-                        ((file_id, newer_summary.event_id.value),),
-                    )
-        created = gateway.register_json_reception(
-            tenant_id=ctx.tenant_id,
-            store_id=store,
-            actor_user_id=ctx.user.id,
-            now=now,
-            ids=self._ids,
-            file_id=file_id,
-            payload=parsed,
-        )
-        return created, (created.event_id,), ((file_id, created.event_id.value),)
 
     def import_csv_reception(
         self,
@@ -825,22 +470,6 @@ class NsipsImportService:
         return results
 
     @staticmethod
-    def _has_applied_bulk_ledger(
-        repo: NsipsImportFileRepository,
-        tenant_id: TenantId,
-        store: StoreId,
-        file_id: NsipsFileId,
-    ) -> bool:
-        """同一 file_id に対して適用済みの B_（is_bulk=True）台帳が存在するか判定する。"""
-        for bulk_op in (NsipsOperation.CREATE, NsipsOperation.UPDATE):
-            found = repo.get_nsips_import_file_by_key(
-                tenant_id, store, file_id, bulk_op, is_bulk=True
-            )
-            if found is not None and found.status is NsipsImportStatus.APPLIED:
-                return True
-        return False
-
-    @staticmethod
     def _legacy_file_id_from_name(parsed_name: ParsedNsipsFileName) -> NsipsFileId | None:
         """旧パーサが先頭区切りを含めて保存していた file_id（例: _123 / -123）を返す。"""
         separator = parsed_name.file_name[1:2]
@@ -1108,20 +737,6 @@ class NsipsImportService:
             return record.target_event_ids
         return (record.target_event_id,) if record.target_event_id is not None else ()
 
-    def _applied_ledger_event(
-        self,
-        uow: NsipsUnitOfWork,
-        ctx: NsipsActorContext,
-        store: StoreId,
-        ledger: NsipsImportFile,
-    ) -> NsipsAppliedEventSummary | None:
-        target = ledger.target_event_id
-        if target is None and ledger.target_event_ids:
-            target = ledger.target_event_ids[0]
-        if target is None:
-            return None
-        return uow.care_receptions.get_event_summary(ctx.tenant_id, store, target)
-
     def _require_import_ledger(
         self,
         uow: NsipsUnitOfWork,
@@ -1192,65 +807,17 @@ class NsipsImportService:
             if ledger.status is NsipsImportStatus.APPLIED:
                 raise ApplicationConflictError("適用済みのNSIPS取込は再処理できません。")
             repo = uow.nsips_import_files
-            payload_format = ledger.payload_format or (
-                "csv" if ledger.file_name.value.lower().endswith(".csv") else "json"
-            )
             include_raw = self._can_read_import_ledger(uow, ctx, store, now)
-            if payload_format == "csv":
-                try:
-                    with uow.nested_transaction():
-                        parsed_csv = self._parse_csv_payload(ledger.raw_payload, now)
-                        results, csv_target_ids = self._apply_csv_operation(
-                            uow, ctx, now, store, parsed_csv, ledger
-                        )
-                except NsipsCsvValidationError as exc:
-                    self._record_exception_failure(uow, ledger, exc, now)
-                    uow.commit()
-                    raise _with_import_file_id(exc, ledger.id.value) from exc
-                except ApplicationConflictError as exc:
-                    if exc.code == "NSIPS_IMPORT_CONFLICT":
-                        raise
-                    self._record_exception_failure(uow, ledger, exc, now)
-                    uow.commit()
-                    conflict_details = dict(exc.details)
-                    conflict_details["import_file_id"] = ledger.id.value
-                    raise ApplicationConflictError(
-                        exc.message,
-                        code=exc.code,
-                        details=conflict_details,
-                        state_impact=exc.state_impact,
-                    ) from exc
-                except _NsipsTargetNotFoundError:
-                    not_found = _nsips_target_not_found(ledger.id.value)
-                    self._record_exception_failure(uow, ledger, not_found, now)
-                    uow.commit()
-                    raise not_found from None
-                except DomainError as exc:
-                    self._record_and_raise_domain_failure(uow, ledger, exc, now)
-                applied = ledger.mark_applied(
-                    processed_at=now,
-                    target_event_id=csv_target_ids[0] if csv_target_ids else None,
-                    target_event_ids=tuple(csv_target_ids),
-                    result_receipts=tuple(
-                        (result.receipt_id, result.event_id) for result in results
-                    ),
-                )
-                repo.update_nsips_import_file(applied)
-                uow.commit()
-                return self._ledger_view(applied, include_raw_payload=include_raw)
             try:
                 with uow.nested_transaction():
-                    event, target_ids, result_pairs = self._apply_json_operation(
-                        uow, ctx, now, store, ledger.file_id.value, ledger.raw_payload, ledger
+                    parsed_csv = self._parse_csv_payload(ledger.raw_payload, now)
+                    results, csv_target_ids = self._apply_csv_operation(
+                        uow, ctx, now, store, parsed_csv, ledger
                     )
-            except ApplicationValidationError as exc:
+            except NsipsCsvValidationError as exc:
                 self._record_exception_failure(uow, ledger, exc, now)
                 uow.commit()
-                details = dict(exc.details)
-                details["import_file_id"] = ledger.id.value
-                raise ApplicationValidationError(
-                    exc.message, code=exc.code, details=details
-                ) from exc
+                raise _with_import_file_id(exc, ledger.id.value) from exc
             except ApplicationConflictError as exc:
                 if exc.code == "NSIPS_IMPORT_CONFLICT":
                     raise
@@ -1273,9 +840,9 @@ class NsipsImportService:
                 self._record_and_raise_domain_failure(uow, ledger, exc, now)
             applied = ledger.mark_applied(
                 processed_at=now,
-                target_event_id=event.event_id,
-                target_event_ids=target_ids,
-                result_receipts=result_pairs,
+                target_event_id=csv_target_ids[0] if csv_target_ids else None,
+                target_event_ids=tuple(csv_target_ids),
+                result_receipts=tuple((result.receipt_id, result.event_id) for result in results),
             )
             repo.update_nsips_import_file(applied)
             uow.commit()

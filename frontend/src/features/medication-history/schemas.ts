@@ -38,21 +38,26 @@ export type PatientIdentity = z.infer<typeof patientIdentitySchema>;
 
 export type PatientListInput = components["schemas"]["PatientListRequest"];
 export type RegisterPatientInput = components["schemas"]["RegisterPatientRequest"];
-export type NsipsIngestInput = components["schemas"]["NsipsIngestRequest"];
+export type NsipsCsvImportInput = components["schemas"]["CsvImportRequest"];
 
-export const nsipsIngestResponseSchema = defineOpenApiSchema<"NsipsIngestResponse">()(
+const nsipsCsvReceiptResultSchema = defineOpenApiSchema<"NsipsCsvReceiptResult">()(
   z.object({
-    file_id: z.string(),
-    operation: z.enum(["create", "update", "delete"]),
-    status: z.enum(["pending", "applied", "failed"]),
-    reception_id: z.string().nullable().optional(),
-    patient_id: z.string().nullable().optional(),
-    medication_history_entry_id: z.string().nullable().optional(),
-    already_applied: z.boolean().optional(),
-    error_text: z.string().optional(),
+    receipt_id: z.string(),
+    event_id: z.string(),
+    version: z.number().int(),
+    public_ref: z.string(),
+    patient_id: z.string(),
+    created_patient: z.boolean(),
+    applied: z.string(),
   }),
 );
-export type NsipsIngestResponse = z.infer<typeof nsipsIngestResponseSchema>;
+
+export const nsipsCsvImportViewSchema = defineOpenApiSchema<"NsipsCsvImportView">()(
+  z.object({
+    results: z.array(nsipsCsvReceiptResultSchema),
+  }),
+);
+export type NsipsCsvImportView = z.infer<typeof nsipsCsvImportViewSchema>;
 
 const patientListItemSchema = defineOpenApiSchema<"PatientListItemView">()(
   z.object({

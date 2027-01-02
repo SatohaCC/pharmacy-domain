@@ -2,11 +2,10 @@
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 from pydantic import AwareDatetime, BaseModel, BeforeValidator, ConfigDict, Field
-from starlette.concurrency import run_in_threadpool
 
 from app.application.auth.contracts import AuthPrincipal
 from app.application.foundation.errors import (
@@ -83,7 +82,6 @@ from app.application.nsips.contracts import (
     NsipsCsvImportView,
     NsipsImportFileView,
     NsipsImportPort,
-    NsipsIngestResponse,
     nsips_import_file_id_context,
 )
 from app.presentation.dependencies import require_tenant_user, verify_csrf_origin
@@ -272,149 +270,6 @@ class TextSearchRequest(BaseModel):
     event_type_id: str | None = Field(default=None, min_length=1, max_length=128)
     page: int = Field(default=1, ge=1, strict=True)
     page_size: int = Field(default=50, ge=1, le=50, strict=True)
-
-
-class NsipsPatientRequest(BaseModel):
-    """NSIPS 患者・保険情報の入力 DTO（仕様書 5.1 節）。"""
-
-    model_config = ConfigDict(extra="forbid")
-
-    insurance_symbol: str
-    insurance_number: str
-    name: str
-    kana: str
-    date_of_birth: date
-    sex: Literal["male", "female", "unknown"]
-    address: str
-    local_patient_number: str = ""
-
-
-class NsipsNarcoticInfoRequest(BaseModel):
-    """NSIPS 麻薬施用レコードの入力 DTO（仕様書 5.2 節）。"""
-
-    model_config = ConfigDict(extra="forbid")
-
-    license_number: str
-    patient_address: str
-    patient_phone: str
-
-
-class NsipsRemarkRequest(BaseModel):
-    """NSIPS 処方箋備考の入力 DTO（仕様書 5.2 節）。"""
-
-    model_config = ConfigDict(extra="forbid")
-
-    sequence_number: int
-    remark_type_code: str = ""
-    text: str
-
-
-class NsipsRpUsageSupplementRequest(BaseModel):
-    """NSIPS 用法補足の入力 DTO（仕様書 5.3 節）。"""
-
-    model_config = ConfigDict(extra="forbid")
-
-    category_code: str
-    text: str
-    supplementary_usage_code: str = ""
-    body_site_code: str = ""
-
-
-class NsipsDrugSupplementRequest(BaseModel):
-    """NSIPS 薬品補足の入力 DTO（仕様書 5.4 節）。"""
-
-    model_config = ConfigDict(extra="forbid")
-
-    category_code: str
-    text: str
-    supplementary_usage_code: str = ""
-
-
-class NsipsDrugRequest(BaseModel):
-    """NSIPS 薬品明細の入力 DTO（仕様書 5.4 節）。"""
-
-    model_config = ConfigDict(extra="forbid")
-
-    drug_code: str
-    drug_name: str
-    dosage: str
-    days_supply: int
-    yj_code: str = ""
-    info_category: str = "drug"
-    drug_code_type: str = ""
-    dosage_quantity: float | None = None
-    dosage_unit: str = ""
-    is_potency: bool = False
-    unit_conversion_factor: float | None = None
-    uneven_doses: list[float | None] = Field(default_factory=list)
-    uneven_dose_pattern_code: str = ""
-    single_dose_amount: float | None = None
-    single_daily_dose_count: int | None = None
-    supplements: list[NsipsDrugSupplementRequest] = Field(default_factory=list)
-
-
-class NsipsRpGroupRequest(BaseModel):
-    """NSIPS RP剤グループの入力 DTO（仕様書 5.3 節）。"""
-
-    model_config = ConfigDict(extra="forbid")
-
-    rp_number: int
-    dosage_form_code: str
-    usage_name: str
-    dispensing_quantity: int
-    dosage_form_name: str = ""
-    usage_code: str = ""
-    daily_frequency: int | None = None
-    usage_supplements: list[NsipsRpUsageSupplementRequest] = Field(default_factory=list)
-    drugs: list[NsipsDrugRequest]
-
-
-class NsipsPrescriptionRequest(BaseModel):
-    """NSIPS 処方・調剤情報の入力 DTO（仕様書 5.2 節）。"""
-
-    model_config = ConfigDict(extra="forbid")
-
-    institution_name: str
-    department_name: str
-    prescriber_name: str
-    prescription_date: date
-    dispensing_date: date
-    rp_groups: list[NsipsRpGroupRequest]
-    expiration_date: date | None = None
-    narcotic_info: NsipsNarcoticInfoRequest | None = None
-    remaining_medication_check_code: str = ""
-    refill_total_uses: int | None = None
-    remarks: list[NsipsRemarkRequest] = Field(default_factory=list)
-
-
-class NsipsBillingPointRequest(BaseModel):
-    """NSIPS 算定点数明細の入力 DTO（仕様書 5.5 節）。"""
-
-    model_config = ConfigDict(extra="forbid")
-
-    code: str
-    name: str
-    points: int
-    category: Literal["base", "addition"]
-
-
-class NsipsBillingRequest(BaseModel):
-    """NSIPS 算定点数情報の入力 DTO（仕様書 5.5 節）。"""
-
-    model_config = ConfigDict(extra="forbid")
-
-    points: list[NsipsBillingPointRequest]
-
-
-class NsipsIngestRequest(BaseModel):
-    """新構造 NSIPS JSON 取込リクエスト DTO（仕様書 4.1 節）。"""
-
-    model_config = ConfigDict(extra="forbid")
-
-    file_name: str = Field(min_length=1, max_length=255)
-    patient: NsipsPatientRequest | None = None
-    prescription: NsipsPrescriptionRequest | None = None
-    billing: NsipsBillingRequest | None = None
 
 
 class DraftRequest(BaseModel):
@@ -1180,35 +1035,6 @@ def create_event(
             ),
         ),
     )
-
-
-@router.post("/stores/{store_id}/nsips-import", status_code=201, dependencies=_CSRF)
-async def import_reception(
-    store_id: _StoreId,
-    body: NsipsIngestRequest,
-    request: Request,
-    actor: _Actor,
-    service: _NsipsService,
-    response: Response,
-) -> NsipsIngestResponse:
-    raw_bytes = await request.body()
-    if len(raw_bytes) > 5_000_000:
-        raise ApplicationValidationError("NSIPS受付データのサイズが上限を超えています。")
-    raw_payload = raw_bytes.decode("utf-8")
-
-    def _run() -> tuple[NsipsIngestResponse, str | None]:
-        res = service.import_reception(
-            *_identity(actor),
-            store_id,
-            body.file_name,
-            raw_payload,
-        )
-        return res, nsips_import_file_id_context.get()
-
-    result, import_file_id = await run_in_threadpool(_run)
-    if import_file_id is not None:
-        response.headers["X-Nsips-Import-File-Id"] = import_file_id
-    return result
 
 
 class CsvImportRequest(BaseModel):
