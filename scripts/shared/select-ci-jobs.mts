@@ -213,13 +213,11 @@ export const SCRIPT_CI_IMPACT_TABLE: Readonly<Record<string, CiJobImpact>> = {
   "scripts/shared/check-dependencies.mts": SCRIPTS_ONLY_IMPACT,
   "scripts/shared/check-layers.mts": SCRIPTS_ONLY_IMPACT,
   "scripts/shared/check-local-paths.mts": SCRIPTS_ONLY_IMPACT,
-  "scripts/shared/check-skills.mts": SCRIPTS_ONLY_IMPACT,
   "scripts/shared/format-file.mts": SCRIPTS_ONLY_IMPACT,
   "scripts/shared/install-git-hooks.mts": SCRIPTS_ONLY_IMPACT,
   "scripts/shared/mask-code.mts": SCRIPTS_ONLY_IMPACT,
   "scripts/shared/run-git-hook.mts": SCRIPTS_ONLY_IMPACT,
   "scripts/shared/select-ci-jobs.mts": ALL_JOBS_IMPACT,
-  "scripts/shared/sync-skill-references.mts": SCRIPTS_ONLY_IMPACT,
   "scripts/shared/tool-runner.mts": TOOL_RUNNER_IMPACT,
   "scripts/tsconfig.json": SCRIPTS_ONLY_IMPACT,
 };
