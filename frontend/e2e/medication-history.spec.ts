@@ -515,7 +515,12 @@ test("NSIPS差分確認の再完了と関連・引継ぎが店舗境界に従う
     await page.goForward();
     await expect(storeSelect).toHaveText(/薬歴店舗B/);
 
-    await page.getByRole("link", { name: "薬歴業務", exact: true }).click();
+    await page.getByRole("link", { name: "トップページ", exact: true }).click();
+    await expect(page).toHaveURL("/tenant/stores");
+    await page
+      .getByRole("region", { name: "よく使う機能" })
+      .getByRole("link", { name: "薬歴業務", exact: true })
+      .click();
     await expect(page).toHaveURL("/tenant/medication-history");
     await expect(page.getByRole("tab", { name: "患者氏名検索" })).toHaveCount(0);
     await storeSelect.click();

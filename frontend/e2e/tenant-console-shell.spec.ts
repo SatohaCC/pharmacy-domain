@@ -166,7 +166,7 @@ test("テナント永続シェルでヘッダーが再レンダリングされ�
       "/tenant",
     );
     await expect(header.getByRole("link", { name: "患者一覧" })).toBeVisible();
-    await expect(header.getByText(/ログイン店舗:/)).toBeVisible();
+    await expect(header.getByText("店舗未選択", { exact: true })).toBeVisible();
     await expect(header.getByRole("link")).toHaveCount(2);
     await expect(page.locator("header")).toHaveCount(1);
     await expect(page.locator("main#main-content")).toHaveCount(1);
