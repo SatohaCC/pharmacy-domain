@@ -268,6 +268,17 @@ def test_migration_0071_to_0072_aligns_nsips_enums_and_is_bulk_and_round_trips(
                     "'2026-02-01T01:03:00+00:00', 'raw-pair-bulk', '[]', 'user-1')"
                 )
             )
+            # 4. 旧規約 file_id（先頭 _）の既存行
+            conn.execute(
+                sa.text(
+                    "INSERT INTO nsips_import_files "
+                    "(id, tenant_id, store_id, file_name, file_id, operation, status, "
+                    "received_at, received_at_utc, raw_payload, target_event_ids, recorded_by) "
+                    "VALUES ('imp-legacy-fid', 'corp-1', 'store-1', 'A_123.json', '_123', "
+                    "'register', 'applied', '2026-02-01T01:03:30+00:00', "
+                    "'2026-02-01T01:03:30+00:00', 'raw-legacy-fid', '[]', 'user-1')"
+                )
+            )
     finally:
         engine.dispose()
 
@@ -289,7 +300,12 @@ def test_migration_0071_to_0072_aligns_nsips_enums_and_is_bulk_and_round_trips(
                 "imp-bulk-solo": ("create", "applied", True),
                 "imp-pair-reg": ("create", "applied", False),
                 "imp-pair-bulk": ("update", "applied", True),
+                "imp-legacy-fid": ("create", "applied", False),
             }
+            legacy_file_id = conn.execute(
+                sa.text("SELECT file_id FROM nsips_import_files WHERE id = 'imp-legacy-fid'")
+            ).scalar_one()
+            assert legacy_file_id == "_123"
         # 同一 file_id で A_/U_/B_ が共存でき、5列重複のみ IntegrityError で拒否される
         with engine_up.begin() as conn:
             conn.execute(
@@ -355,6 +371,7 @@ def test_migration_0071_to_0072_aligns_nsips_enums_and_is_bulk_and_round_trips(
                 "imp-bulk-solo": ("bulk", "applied"),
                 "imp-pair-reg": ("register", "applied"),
                 "imp-pair-bulk": ("bulk", "applied"),
+                "imp-legacy-fid": ("register", "applied"),
             }
     finally:
         engine_down.dispose()

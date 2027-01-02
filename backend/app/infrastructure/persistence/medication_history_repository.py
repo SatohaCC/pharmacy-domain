@@ -523,7 +523,7 @@ def _nsips_import_file(row: RowMapping) -> NsipsImportFile:
         tenant_id=TenantId(row.tenant_id),
         store_id=StoreId(row.store_id),
         file_name=NsipsFileName(row.file_name),
-        file_id=NsipsFileId(row.file_id),
+        file_id=NsipsFileId.from_persisted(row.file_id),
         operation=NsipsOperation(row.operation),
         status=NsipsImportStatus(row.status),
         received_at=AwareDatetime(datetime.fromisoformat(row.received_at)),

@@ -170,6 +170,44 @@ def test_nsips_file_id_rejects_invalid_values(invalid_file_id: str) -> None:
 
 
 @pytest.mark.parametrize(
+    "legacy_or_valid_id",
+    [
+        "_123",
+        "-123",
+        "a" * 128,
+        "20260722.001",
+    ],
+)
+def test_nsips_file_id_from_persisted_restores_legacy_and_current_values(
+    legacy_or_valid_id: str,
+) -> None:
+    restored = NsipsFileId.from_persisted(legacy_or_valid_id)
+    assert restored.value == legacy_or_valid_id
+    assert restored == NsipsFileId.from_persisted(legacy_or_valid_id)
+    assert hash(restored) == hash(NsipsFileId.from_persisted(legacy_or_valid_id))
+
+
+@pytest.mark.parametrize(
+    "invalid_persisted_id",
+    [
+        "",
+        "   ",
+        " _123 ",
+        "../bad",
+        "has space",
+        "x" * 129,
+        "日本語",
+        "_" + "a" * 100 + ".1",
+    ],
+)
+def test_nsips_file_id_from_persisted_rejects_corrupted_values(
+    invalid_persisted_id: str,
+) -> None:
+    with pytest.raises(DomainValidationError):
+        NsipsFileId.from_persisted(invalid_persisted_id)
+
+
+@pytest.mark.parametrize(
     "invalid_reason",
     [
         "",

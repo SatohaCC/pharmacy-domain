@@ -3202,3 +3202,72 @@ def test_issue1058_active_conflict_not_hidden_by_newer_applied_ledger(
     assert after_active.source_receipt_id == receipt_id
     assert after_active.version == before_active.version
     assert after_active.occurred_at == before_active.occurred_at
+
+
+@pytest.mark.parametrize(
+    ("ledger_id", "legacy_file_name", "legacy_file_id"),
+    [
+        ("imp-legacy-underscore", "A_123.json", "_123"),
+        ("imp-legacy-long", f"A{'b' * 128}.json", "b" * 128),
+    ],
+)
+def test_legacy_persisted_file_id_can_be_viewed_and_reprocessed(
+    care: CareScenario,
+    store_access_db: Path,
+    ledger_id: str,
+    legacy_file_name: str,
+    legacy_file_id: str,
+) -> None:
+    """旧規約で永続化済みの file_id（先頭 _ / 128文字）を詳細閲覧・再処理できること。"""
+    payload = json.dumps(
+        {
+            "format": "pharmacy-demo-nsips/v1",
+            "receiptId": f"RCPT-{ledger_id}",
+            "patientId": _PATIENT,
+            "receivedAt": "2026-02-01T10:00:00+09:00",
+        }
+    )
+    engine = create_app_engine(str(store_access_db))
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                sa.insert(nsips_import_files_table).values(
+                    id=ledger_id,
+                    tenant_id="corp-a",
+                    store_id=care.store_a,
+                    file_name=legacy_file_name,
+                    file_id=legacy_file_id,
+                    operation="create",
+                    status="failed",
+                    is_bulk=False,
+                    received_at="2026-02-01T01:00:00+00:00",
+                    received_at_utc="2026-02-01T01:00:00+00:00",
+                    raw_payload=payload,
+                    target_event_id=None,
+                    target_event_ids=[],
+                    processed_at="2026-02-01T01:00:01+00:00",
+                    failure_reason="一時的な失敗",
+                    failure_code="TEMP",
+                    failure_details={"kind": "conflict"},
+                    result_receipts=None,
+                    retention_until=None,
+                    payload_format="json",
+                    patient_id=_PATIENT,
+                    recorded_by=care.writer_id,
+                )
+            )
+    finally:
+        engine.dispose()
+
+    detail = care.writer.get(f"{_API}/stores/{care.store_a}/nsips-imports/{ledger_id}")
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["file_id"] == legacy_file_id
+    assert detail.json()["status"] == "failed"
+
+    reprocessed = care.writer.post(
+        f"{_API}/stores/{care.store_a}/nsips-imports/{ledger_id}/reprocess"
+    )
+    assert reprocessed.status_code == 200, reprocessed.text
+    assert reprocessed.json()["file_id"] == legacy_file_id
+    assert reprocessed.json()["status"] == "applied"
+    assert reprocessed.json()["target_event_id"] is not None
