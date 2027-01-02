@@ -9,11 +9,13 @@ import { tenantHomeStyles as s } from "./TenantHome.styles";
 export function TenantHomeActions({
   adminTier,
   canOpenTraining,
+  showLogout = true,
   isLoggingOut,
   onLogout,
 }: {
   adminTier: TenantAdminTier;
   canOpenTraining: boolean;
+  showLogout?: boolean;
   isLoggingOut: boolean;
   onLogout: () => void;
 }) {
@@ -23,9 +25,6 @@ export function TenantHomeActions({
     <section aria-label="よく使う機能" {...stylex.props(s.section)}>
       <h2>よく使う機能</h2>
       <div {...stylex.props(s.headerActions)}>
-        <Link href="/tenant/medication-history" {...stylex.props(s.primaryLink)}>
-          薬歴業務
-        </Link>
         {canOpenTraining && (
           <Link href="/tenant/professional-development" {...stylex.props(s.primaryLink)}>
             研修・資格実績
@@ -39,9 +38,11 @@ export function TenantHomeActions({
             管理画面
           </Link>
         )}
-        <Button type="button" variant="outlined" disabled={isLoggingOut} onClick={onLogout}>
-          {isLoggingOut ? "ログアウト中…" : "ログアウト"}
-        </Button>
+        {showLogout && (
+          <Button type="button" variant="outlined" disabled={isLoggingOut} onClick={onLogout}>
+            {isLoggingOut ? "ログアウト中…" : "ログアウト"}
+          </Button>
+        )}
       </div>
     </section>
   );

@@ -33,6 +33,8 @@ interface TenantConsoleChromeProps {
   activeStoreId: string | null;
   pathname: string;
   userDisplayName: string;
+  onLogout: () => void;
+  isLoggingOut: boolean;
   children: ReactNode;
 }
 
@@ -45,26 +47,26 @@ function TenantConsoleChrome({
   activeStoreId,
   pathname,
   userDisplayName,
+  onLogout,
+  isLoggingOut,
   children,
 }: TenantConsoleChromeProps) {
   const mode = resolveTenantShellMode(pathname, adminTier);
   const currentStore = accessibleStores.find((store) => store.id === activeStoreId);
   const currentStoreName = currentStore?.name ?? null;
-  const homeHref =
-    adminTier === "corporation_admin" || adminTier === "corporation_viewer"
-      ? "/tenant"
-      : "/tenant/stores";
-  const patientHref = currentStore
+  const patientHref = currentStore?.permissions.includes("medication_history_read")
     ? `/tenant/patients?storeId=${encodeURIComponent(currentStore.id)}`
-    : "/tenant/patients";
+    : null;
 
   return (
     <div data-tenant-console="" {...stylex.props(s.shell)}>
       <TenantConsoleHeader
-        homeHref={homeHref}
+        homeHref="/tenant"
         patientHref={patientHref}
         userDisplayName={userDisplayName}
         currentStoreName={currentStoreName}
+        onLogout={onLogout}
+        isLoggingOut={isLoggingOut}
       />
       <div {...stylex.props(s.body)}>
         {mode === "management" ? (
@@ -142,7 +144,7 @@ export function TenantConsoleShell({ children }: TenantConsoleShellProps) {
     const landing = displayLanding;
     if (!landing) return;
     setActiveStoreId((currentStoreId) => {
-      const routeStoreId = pathname.match(/^\/tenant\/(?:manage\/)?stores\/([^/]+)/)?.[1];
+      const routeStoreId = pathname.match(/^\/tenant\/stores\/([^/]+)$/)?.[1];
       const routeStore = routeStoreId
         ? landing.stores.find((store) => store.id === decodeURIComponent(routeStoreId))
         : undefined;
@@ -150,10 +152,7 @@ export function TenantConsoleShell({ children }: TenantConsoleShellProps) {
       if (currentStoreId && landing.stores.some((store) => store.id === currentStoreId)) {
         return currentStoreId;
       }
-      const recommendedStoreId = landing.recommended_route.match(
-        /^\/tenant\/stores\/([^/]+)$/,
-      )?.[1];
-      return recommendedStoreId ? decodeURIComponent(recommendedStoreId) : null;
+      return null;
     });
   }, [displayLanding, pathname]);
   const isLoggingOutRef = useRef(false);
@@ -275,10 +274,8 @@ export function TenantConsoleShell({ children }: TenantConsoleShellProps) {
             canOpenTraining,
             activeStoreId,
             isLoggingOut,
-            logoutErrorMessage: logoutMutation.errorMessage,
             onLogout: handleLogout,
             onSelectStore: setActiveStoreId,
-            onDismissLogoutError: handleDismissLogoutError,
             handleSessionExpired,
           }
         : null,
@@ -287,12 +284,10 @@ export function TenantConsoleShell({ children }: TenantConsoleShellProps) {
       activeStoreId,
       canOpenTraining,
       displayUser,
-      handleDismissLogoutError,
       handleLogout,
       handleSessionExpired,
       hasAccessibleStores,
       isLoggingOut,
-      logoutMutation.errorMessage,
     ],
   );
 
@@ -346,9 +341,21 @@ export function TenantConsoleShell({ children }: TenantConsoleShellProps) {
         adminTier={adminTier}
         accessibleStores={displayLanding?.stores ?? []}
         activeStoreId={activeStoreId}
+        onLogout={handleLogout}
+        isLoggingOut={isLoggingOut}
         pathname={pathname}
         userDisplayName={displayUser.display_name}
       >
+        {logoutMutation.errorMessage && (
+          <Alert
+            tone="error"
+            role="alert"
+            onDismiss={handleDismissLogoutError}
+            dismissLabel="ログアウトエラーを閉じる"
+          >
+            {logoutMutation.errorMessage}
+          </Alert>
+        )}
         {children}
       </TenantConsoleChrome>
     </TenantConsoleContext.Provider>

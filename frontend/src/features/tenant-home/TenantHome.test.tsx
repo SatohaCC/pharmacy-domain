@@ -37,7 +37,7 @@ describe("TenantHome / TenantStoreList / TenantStoreDetail", () => {
     pushMock.mockReset();
   });
 
-  it.each([false, true])("店舗利用者は案内先の店舗に遷移する（複数店舗=%s）", async (multiple) => {
+  it.each([false, true])("店舗利用者はトップに留まる（複数店舗=%s）", async (multiple) => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       if (url.endsWith("/api/auth/me")) return Response.json(tenantUser);
@@ -68,12 +68,13 @@ describe("TenantHome / TenantStoreList / TenantStoreDetail", () => {
       </QueryProvider>,
     );
 
-    await waitFor(() => {
-      expect(replaceMock).toHaveBeenCalledWith("/tenant/stores/store-1");
-    });
+    expect((await screen.findAllByRole("link", { name: "店舗画面を開く" })).length).toBeGreaterThan(
+      0,
+    );
+    expect(replaceMock).not.toHaveBeenCalledWith("/tenant/stores/store-1");
   });
 
-  it("キャッシュより現在の案内先を優先する", async () => {
+  it("キャッシュされた案内先があってもトップに留まる", async () => {
     const store = {
       id: "store-1",
       name: "さくら薬局 鎌倉店",
@@ -104,7 +105,7 @@ describe("TenantHome / TenantStoreList / TenantStoreDetail", () => {
       </QueryProvider>,
     );
 
-    await waitFor(() => expect(replaceMock).toHaveBeenCalledWith("/tenant/stores/store-1"));
+    await screen.findAllByRole("link", { name: "店舗画面を開く" });
     view.rerender(<QueryProvider>{null}</QueryProvider>);
     replaceMock.mockClear();
     view.rerender(
@@ -113,9 +114,10 @@ describe("TenantHome / TenantStoreList / TenantStoreDetail", () => {
       </QueryProvider>,
     );
 
-    await waitFor(() => {
-      expect(replaceMock).toHaveBeenCalledWith("/tenant/stores/store-1");
-    });
+    expect((await screen.findAllByRole("link", { name: "店舗画面を開く" })).length).toBeGreaterThan(
+      0,
+    );
+    expect(replaceMock).not.toHaveBeenCalledWith("/tenant/stores/store-1");
     expect(requestedLanding).toHaveBeenCalledTimes(1);
   });
 
@@ -307,10 +309,10 @@ describe("TenantHome / TenantStoreList / TenantStoreDetail", () => {
       "/tenant/stores/store-1",
     );
     expect(
-      within(screen.getByRole("region", { name: "よく使う機能" })).getByRole("link", {
+      within(screen.getByRole("region", { name: "よく使う機能" })).queryByRole("link", {
         name: "薬歴業務",
       }),
-    ).toHaveAttribute("href", "/tenant/medication-history");
+    ).toBeNull();
     expect(replaceMock).not.toHaveBeenCalled();
     listRender.unmount();
 

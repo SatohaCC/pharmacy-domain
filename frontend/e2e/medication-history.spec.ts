@@ -145,7 +145,7 @@ test("確定後に追記・訂正しても原記載が残り履歴として参�
     await page.waitForURL("**/tenant", { timeout: 15_000 });
 
     await page.goto(`/tenant/stores/${storeId}`);
-    await page.getByRole("link", { name: "薬歴業務を開く" }).click();
+    await page.goto(`/tenant/medication-history?storeId=${storeId}`);
     await expect(page).toHaveURL(`/tenant/medication-history?storeId=${storeId}`);
     await expect(page.getByRole("combobox", { name: "店舗" })).toBeVisible();
     await expect(page.getByRole("textbox", { name: "患者ID" })).toHaveCount(0);
@@ -515,13 +515,7 @@ test("NSIPS差分確認の再完了と関連・引継ぎが店舗境界に従う
     await page.goForward();
     await expect(storeSelect).toHaveText(/薬歴店舗B/);
 
-    await page.getByRole("link", { name: "トップページ", exact: true }).click();
-    await expect(page).toHaveURL("/tenant/stores");
-    await page
-      .getByRole("region", { name: "よく使う機能" })
-      .getByRole("link", { name: "薬歴業務", exact: true })
-      .click();
-    await expect(page).toHaveURL("/tenant/medication-history");
+    await page.goto("/tenant/medication-history");
     await expect(page.getByRole("tab", { name: "患者氏名検索" })).toHaveCount(0);
     await storeSelect.click();
     await page.getByRole("option", { name: /薬歴店舗A/ }).click();

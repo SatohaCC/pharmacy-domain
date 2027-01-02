@@ -18,7 +18,7 @@ import { TenantManagementShell } from "./TenantManagementShell";
 import { TenantStoreCards } from "./TenantStoreCards";
 import { TenantWorkShell } from "./TenantWorkShell";
 
-/** 法人ログイン直後のランディングコンテナ。ロール・利用可能店舗数に応じて遷移またはホーム表示を行う。 */
+/** 法人ログイン直後のランディングコンテナ。利用可能な店舗と権限に応じた導線を表示する。 */
 export function TenantHomeContainer() {
   const router = useRouter();
   const clearAuthCache = useClearAuthCache();
@@ -50,15 +50,20 @@ export function TenantHomeContainer() {
   });
 
   const landing = landingQuery.data;
+  const selectedStore = landing?.stores.find((store) => store.id === tenantConsole?.activeStoreId);
+  const storeSettingsLink =
+    selectedStore?.access_mode === "full" &&
+    selectedStore.is_store_admin &&
+    selectedStore.permissions.includes("store_settings_manage") ? (
+      <Link
+        href={`/tenant/stores/${encodeURIComponent(selectedStore.id)}/settings`}
+        {...stylex.props(s.primaryLink)}
+      >
+        選択店舗の設定を開く
+      </Link>
+    ) : null;
   const isCorpViewer = Boolean(landing?.is_corporation_viewer);
   const isCorpScope = Boolean(landing && (landing.is_corporation_admin || isCorpViewer));
-  const storeRoute =
-    !isCorpScope && !landingQuery.isFetching && !landingQuery.isPaused && !landingQuery.error
-      ? landing?.stores
-          .map(({ id }) => `/tenant/stores/${encodeURIComponent(id)}`)
-          .find((route) => route === landing.recommended_route)
-      : undefined;
-
   useEffect(() => {
     if (logout.isPending || isLoggingOut) {
       return;
@@ -78,9 +83,6 @@ export function TenantHomeContainer() {
         return;
       }
     }
-    if (storeRoute) {
-      router.replace(storeRoute);
-    }
   }, [
     clearAuthCache,
     isLoggingOut,
@@ -89,7 +91,6 @@ export function TenantHomeContainer() {
     requiresTenantLogin,
     router,
     session.isAuthError,
-    storeRoute,
     tenantConsole,
   ]);
 
@@ -119,20 +120,12 @@ export function TenantHomeContainer() {
           <Alert tone="info">法人一般者（閲覧専用）として全店舗を閲覧しています。</Alert>
         )}
         <TenantHomeActions
+          showLogout={tenantConsole === null}
           adminTier={landing.admin_tier}
           canOpenTraining={tenantConsole?.canOpenTraining ?? false}
           isLoggingOut={isLoggingOut || logout.isPending}
           onLogout={handleLogout}
         />
-        {tenantConsole?.logoutErrorMessage && (
-          <Alert
-            tone="error"
-            onDismiss={tenantConsole.onDismissLogoutError}
-            dismissLabel="ログアウトエラーを閉じる"
-          >
-            {tenantConsole.logoutErrorMessage}
-          </Alert>
-        )}
         <section aria-labelledby="corp-admin-menu-heading" {...stylex.props(s.section)}>
           <h2 id="corp-admin-menu-heading">法人管理メニュー</h2>
           <div {...stylex.props(s.headerActions)}>
@@ -158,6 +151,7 @@ export function TenantHomeContainer() {
         {!isLoggingOut && isCorpScope && (
           <CareSettingsPanel storeId={null} readOnly={isCorpViewer} />
         )}
+        {storeSettingsLink}
         <section aria-labelledby="corp-stores-heading" {...stylex.props(s.section)}>
           <h2 id="corp-stores-heading">利用可能な店舗一覧</h2>
           {landing.stores.length === 0 ? (
@@ -183,17 +177,9 @@ export function TenantHomeContainer() {
       onLogout={handleLogout}
     >
       {logout.errorMessage && <Alert tone="error">{logout.errorMessage}</Alert>}
-      {tenantConsole?.logoutErrorMessage && (
-        <Alert
-          tone="error"
-          onDismiss={tenantConsole.onDismissLogoutError}
-          dismissLabel="ログアウトエラーを閉じる"
-        >
-          {tenantConsole.logoutErrorMessage}
-        </Alert>
-      )}
       {landing && (
         <TenantHomeActions
+          showLogout={tenantConsole === null}
           adminTier={landing.admin_tier}
           canOpenTraining={tenantConsole?.canOpenTraining ?? false}
           isLoggingOut={isLoggingOut || logout.isPending}
@@ -213,8 +199,6 @@ export function TenantHomeContainer() {
         <Spinner size="lg" label="利用可能な店舗を確認中…" showLabel />
       ) : landingQuery.errorMessage ? (
         <Alert tone="error">{landingQuery.errorMessage}</Alert>
-      ) : storeRoute ? (
-        <Spinner size="lg" label="対象店舗へ移動中…" showLabel />
       ) : landing ? (
         landing.stores.length === 0 ? (
           <section aria-label="利用可能店舗なし" {...stylex.props(s.emptyBox)}>
@@ -229,7 +213,8 @@ export function TenantHomeContainer() {
           </section>
         )
       ) : null}
-      {landing && !storeRoute && !requiresTenantLogin && !isLoggingOut && !landingQuery.error && (
+      {storeSettingsLink}
+      {landing && !requiresTenantLogin && !isLoggingOut && !landingQuery.error && (
         <CarePersonalSettingsPanel />
       )}
     </TenantWorkShell>

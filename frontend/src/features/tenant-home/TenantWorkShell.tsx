@@ -54,9 +54,6 @@ export function TenantWorkShell({
                 店舗一覧へ
               </Link>
             )}
-            <Link href="/tenant/medication-history" {...stylex.props(s.navLink)}>
-              薬歴業務
-            </Link>
             <Link href="/tenant/patients" {...stylex.props(s.navLink)}>
               患者一覧
             </Link>

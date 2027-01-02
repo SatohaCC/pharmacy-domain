@@ -2,6 +2,7 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { useTenantConsoleContext } from "@/features/auth/TenantConsoleContext";
 import { useScopeAuthGuard } from "@/features/auth/useScopeAuthGuard";
 import {
   type AccessibleStore,
@@ -38,6 +39,7 @@ function canWrite(store: AccessibleStore) {
 
 /** URL の店舗指定と利用者の店舗権限を解決し、一覧または登録を表示する。 */
 export function PatientDirectoryContainer({ mode }: { mode: "list" | "register" }) {
+  const tenantConsole = useTenantConsoleContext();
   const auth = useScopeAuthGuard("tenant");
   const router = useRouter();
   const params = useSearchParams();
@@ -71,6 +73,13 @@ export function PatientDirectoryContainer({ mode }: { mode: "list" | "register" 
   const recommended = stores.find(
     (candidate) => recommendedRoute === `/tenant/stores/${encodeURIComponent(candidate.id)}`,
   );
+  if (
+    (mode === "list" && requested.length === 0) ||
+    (tenantConsole !== null &&
+      (!tenantConsole.activeStoreId || requested[0] !== tenantConsole.activeStoreId))
+  ) {
+    return <Alert tone="info">トップページで店舗を選択してください。</Alert>;
+  }
   const store =
     requested.length > 0
       ? stores.find((candidate) => requested.length === 1 && candidate.id === requested[0])
@@ -78,22 +87,24 @@ export function PatientDirectoryContainer({ mode }: { mode: "list" | "register" 
 
   return (
     <div>
-      <Select
-        label="店舗"
-        placeholder="利用可能な店舗を選択"
-        items={stores.map((candidate) => ({
-          value: candidate.id,
-          label: candidate.pharmacy_name ?? candidate.name,
-        }))}
-        value={store?.id ?? null}
-        disabled={stores.length === 0}
-        onValueChange={(value) => {
-          if (!value || value === store?.id) return;
-          const next = new URLSearchParams(params.toString());
-          next.set("storeId", value);
-          router.replace(`?${next.toString()}${window.location.hash}`, { scroll: false });
-        }}
-      />
+      {mode === "register" && tenantConsole === null && (
+        <Select
+          label="店舗"
+          placeholder="利用可能な店舗を選択"
+          items={stores.map((candidate) => ({
+            value: candidate.id,
+            label: candidate.pharmacy_name ?? candidate.name,
+          }))}
+          value={store?.id ?? null}
+          disabled={stores.length === 0}
+          onValueChange={(value) => {
+            if (!value || value === store?.id) return;
+            const next = new URLSearchParams(params.toString());
+            next.set("storeId", value);
+            router.replace(`?${next.toString()}${window.location.hash}`, { scroll: false });
+          }}
+        />
+      )}
       {!store ? (
         <Alert tone="error" role="alert">
           {requested.length > 0

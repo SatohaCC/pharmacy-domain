@@ -179,9 +179,9 @@ describe("TC-14 / TC-16: 管理シェル・業務シェル切替と法人一般�
 
       const actions = within(await screen.findByRole("region", { name: "店舗業務" }));
       if (mode === "full") await screen.findByText("アクセス情報を取得済み");
-      expect(actions.getByRole("link", { name: "薬歴業務を開く" })).toHaveAttribute(
+      expect(actions.getByRole("link", { name: "患者一覧を開く" })).toHaveAttribute(
         "href",
-        "/tenant/medication-history?storeId=store-01",
+        "/tenant/patients?storeId=store-01",
       );
       const link = (name: string) => actions.queryByRole("link", { name })?.getAttribute("href");
       expect(link("店舗管理を開く")).toBe(canManage ? "/tenant/manage/stores/store-01" : undefined);

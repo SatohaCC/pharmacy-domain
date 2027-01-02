@@ -100,17 +100,9 @@ export function TenantStoreListContainer() {
       onLogout={handleLogout}
     >
       {logout.errorMessage && <Alert tone="error">{logout.errorMessage}</Alert>}
-      {tenantConsole?.logoutErrorMessage && (
-        <Alert
-          tone="error"
-          onDismiss={tenantConsole.onDismissLogoutError}
-          dismissLabel="ログアウトエラーを閉じる"
-        >
-          {tenantConsole.logoutErrorMessage}
-        </Alert>
-      )}
       {landing && (
         <TenantHomeActions
+          showLogout={tenantConsole === null}
           adminTier={landing.admin_tier}
           canOpenTraining={tenantConsole?.canOpenTraining ?? false}
           isLoggingOut={isLoggingOut || logout.isPending}
