@@ -12,6 +12,7 @@ from app.domain.nsips.primitives import NsipsInsuranceNumber, NsipsInsuranceSymb
 
 _MIN_DATE_OF_BIRTH = date(1900, 1, 1)
 _KANA_PATTERN = re.compile(r"^[ァ-ヴー ]+$")
+_DIGITS_ONLY_PATTERN = re.compile(r"^[0-9]+$")
 _MAX_PATIENT_NAME_LENGTH = 100
 _MAX_PATIENT_ADDRESS_LENGTH = 255
 _MAX_UNEVEN_DOSES = 5
@@ -70,13 +71,14 @@ class DrugInfoCategory(StrEnum):
 
 
 def _parse_int_code(value: object) -> int | None:
-    """整数または数字文字列を int へ変換する（bool・float・変換不能は None）。"""
-    if isinstance(value, bool) or not isinstance(value, (int, str)):
+    """整数または半角数字のみの文字列を int へ変換する（bool・float・記号付き等は None）。"""
+    if isinstance(value, bool):
         return None
-    try:
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and _DIGITS_ONLY_PATTERN.fullmatch(value) is not None:
         return int(value)
-    except ValueError:
-        return None
+    return None
 
 
 class MedicalScoreType(IntEnum):
@@ -228,8 +230,17 @@ class NsipsPatient:
     local_patient_number: str = ""
 
     def __post_init__(self) -> None:
-        if not isinstance(self.insurance_number, str) or not self.insurance_number.strip():
-            raise DomainValidationError("保険番号は空にできません。")
+        if (
+            not isinstance(self.insurance_symbol, str)
+            or NsipsInsuranceSymbol.parse(self.insurance_symbol).value != self.insurance_symbol
+        ):
+            raise DomainValidationError("保険記号は正規化済みの値で指定してください。")
+        if (
+            not isinstance(self.insurance_number, str)
+            or not self.insurance_number.strip()
+            or NsipsInsuranceNumber.parse(self.insurance_number).value != self.insurance_number
+        ):
+            raise DomainValidationError("保険番号は正規化済みの非空値で指定してください。")
         if not isinstance(self.name, str) or not self.name.strip():
             raise DomainValidationError("患者氏名は空にできません。")
         if len(self.name) > _MAX_PATIENT_NAME_LENGTH:
@@ -352,6 +363,10 @@ class NsipsDrug:
     supplements: tuple[NsipsDrugSupplement, ...] = ()
 
     def __post_init__(self) -> None:
+        if not isinstance(self.uneven_doses, tuple):
+            object.__setattr__(self, "uneven_doses", tuple(self.uneven_doses))
+        if not isinstance(self.supplements, tuple):
+            object.__setattr__(self, "supplements", tuple(self.supplements))
         if len(self.uneven_doses) > _MAX_UNEVEN_DOSES:
             raise DomainValidationError("不均等服用量は5要素以内で指定してください。")
 
@@ -412,6 +427,10 @@ class NsipsRpGroup:
     usage_supplements: tuple[NsipsRpUsageSupplement, ...] = ()
 
     def __post_init__(self) -> None:
+        if not isinstance(self.drugs, tuple):
+            object.__setattr__(self, "drugs", tuple(self.drugs))
+        if not isinstance(self.usage_supplements, tuple):
+            object.__setattr__(self, "usage_supplements", tuple(self.usage_supplements))
         if (
             isinstance(self.rp_number, bool)
             or not isinstance(self.rp_number, int)
@@ -436,6 +455,12 @@ class NsipsPrescription:
     refill_total_uses: int | None = None
     remarks: tuple[NsipsRemark, ...] = ()
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.rp_groups, tuple):
+            object.__setattr__(self, "rp_groups", tuple(self.rp_groups))
+        if not isinstance(self.remarks, tuple):
+            object.__setattr__(self, "remarks", tuple(self.remarks))
+
 
 @dataclass(frozen=True, slots=True)
 class NsipsBillingPoint:
@@ -452,3 +477,7 @@ class NsipsBilling:
     """NSIPS 算定点数情報。"""
 
     points: tuple[NsipsBillingPoint, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.points, tuple):
+            object.__setattr__(self, "points", tuple(self.points))

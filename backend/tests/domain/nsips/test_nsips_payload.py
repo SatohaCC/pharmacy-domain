@@ -185,6 +185,79 @@ def test_patient_rejects_empty_insurance_number() -> None:
         )
 
 
+@pytest.mark.parametrize(
+    ("symbol", "number"),
+    [
+        ("１２３", "567890"),
+        (" 123 ", "567890"),
+        ("", "５６７８９０"),
+        ("", "567 890"),
+    ],
+)
+def test_patient_direct_init_rejects_unnormalized_symbol_or_number(
+    symbol: str,
+    number: str,
+) -> None:
+    """直接構築で未正規化の記号・番号が渡された場合は DomainValidationError で拒否する。"""
+    with pytest.raises(DomainValidationError):
+        NsipsPatient(
+            insurance_symbol=symbol,
+            insurance_number=number,
+            name="山田 太郎",
+            kana="ヤマダ タロウ",
+            date_of_birth=date(1980, 4, 1),
+            sex=GenderEnum.MALE,
+            address="東京都千代田区千代田1-1",
+        )
+
+
+def test_structured_vos_coerce_list_collections_to_tuple() -> None:
+    """直接構築で list が渡されても不変な tuple へ変換される。"""
+    drug_supp = NsipsDrugSupplement(category_code="3", text="後発品変更不可")
+    drug = NsipsDrug(
+        drug_code="620000001",
+        drug_name="アムロジピン錠5mg",
+        dosage="1錠",
+        days_supply=14,
+        uneven_doses=[1.0, 2.0],  # type: ignore[arg-type]
+        supplements=[drug_supp],  # type: ignore[arg-type]
+    )
+    usage_supp = NsipsRpUsageSupplement(category_code="2", text="一包化")
+    rp_group = NsipsRpGroup(
+        rp_number=1,
+        dosage_form_code="1",
+        usage_name="1日3回 毎食後",
+        dispensing_quantity=14,
+        drugs=[drug],  # type: ignore[arg-type]
+        usage_supplements=[usage_supp],  # type: ignore[arg-type]
+    )
+    remark = NsipsRemark(sequence_number=1, text="一包化希望")
+    prescription = NsipsPrescription(
+        institution_name="サンプル内科クリニック",
+        department_name="内科",
+        prescriber_name="佐藤 花子",
+        prescription_date=date(2026, 7, 22),
+        dispensing_date=date(2026, 7, 22),
+        rp_groups=[rp_group],  # type: ignore[arg-type]
+        remarks=[remark],  # type: ignore[arg-type]
+    )
+    point = NsipsBillingPoint(
+        code="410000010",
+        name="調剤基本料1",
+        points=45,
+        category=BillingPointCategory.BASE,
+    )
+    billing = NsipsBilling(points=[point])  # type: ignore[arg-type]
+
+    assert isinstance(drug.uneven_doses, tuple)
+    assert isinstance(drug.supplements, tuple)
+    assert isinstance(rp_group.drugs, tuple)
+    assert isinstance(rp_group.usage_supplements, tuple)
+    assert isinstance(prescription.rp_groups, tuple)
+    assert isinstance(prescription.remarks, tuple)
+    assert isinstance(billing.points, tuple)
+
+
 def test_drug_create_truncates_uneven_doses_to_first_five_and_fallbacks_category() -> None:
     """NsipsDrug.create は uneven_doses を先頭5要素へ切り詰め、未知 info_category を変換する。"""
     drug = NsipsDrug.create(
