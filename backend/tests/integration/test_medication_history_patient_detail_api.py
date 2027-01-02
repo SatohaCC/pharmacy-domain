@@ -1124,9 +1124,7 @@ def test_patient_detail_resolves_off_page_linked_source_without_runtime_error(
     body = res.json()
     assert len(body["events"]) == 1
     assert body["events"][0]["public_ref"] == "cev_f00000000002"
-    assert [src["event_ref"] for src in body["events"][0]["linked_sources"]] == [
-        "cev_f00000000001"
-    ]
+    assert [src["event_ref"] for src in body["events"][0]["linked_sources"]] == ["cev_f00000000001"]
     assert [src["event_ref"] for src in body["selected_event"]["linked_sources"]] == [
         "cev_f00000000001"
     ]
