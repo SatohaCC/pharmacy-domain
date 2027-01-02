@@ -29,10 +29,10 @@ import {
   type MedicationRevision,
   type MedicationUsageHistory,
   medicationUsageHistorySchema,
-  type NsipsIngestInput,
-  type NsipsIngestResponse,
+  type NsipsCsvImportInput,
+  type NsipsCsvImportView,
   type NsipsState,
-  nsipsIngestResponseSchema,
+  nsipsCsvImportViewSchema,
   nsipsStateSchema,
   type PatientDetail,
   type PatientDetailProfile,
@@ -103,13 +103,13 @@ export function updatePersonalSettings(historyOrder: HistoryOrder) {
 
 export function importReception(
   storeId: string,
-  input: NsipsIngestInput,
-): Promise<NsipsIngestResponse> {
-  return authApiRequest(`${BASE}/stores/{store_id}/nsips-import`, {
+  input: NsipsCsvImportInput,
+): Promise<NsipsCsvImportView> {
+  return authApiRequest(`${BASE}/stores/{store_id}/nsips-csv-import`, {
     method: "post",
     params: { store_id: storeId },
     body: input,
-    parse: (data: unknown) => parseZodResponse(nsipsIngestResponseSchema, data),
+    parse: (data: unknown) => parseZodResponse(nsipsCsvImportViewSchema, data),
   });
 }
 

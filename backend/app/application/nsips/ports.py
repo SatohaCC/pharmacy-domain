@@ -9,7 +9,7 @@ from typing import Protocol, Self
 
 from app.application.foundation.ports import IdGenerator
 from app.application.nsips.contracts import NsipsCsvReceiptResult
-from app.application.nsips.reception import NsipsCsvReceipt, ParsedNsipsPayload
+from app.application.nsips.reception import NsipsCsvReceipt
 from app.application.tenant_access.contracts import StoreAccessModeLiteral
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.foundation.primitives import AwareDatetime
@@ -90,52 +90,6 @@ class NsipsCareReceptionGateway(Protocol):
         reception_date: date,
         patient_id: CarePatientId | None,
     ) -> NsipsAppliedEventSummary | None: ...
-
-    def register_json_reception(
-        self,
-        *,
-        tenant_id: TenantId,
-        store_id: StoreId,
-        actor_user_id: UserId,
-        now: AwareDatetime,
-        ids: IdGenerator,
-        file_id: str,
-        payload: ParsedNsipsPayload,
-    ) -> NsipsAppliedEventSummary: ...
-
-    def update_json_reception(
-        self,
-        *,
-        tenant_id: TenantId,
-        store_id: StoreId,
-        actor_user_id: UserId,
-        now: AwareDatetime,
-        ids: IdGenerator,
-        event_id: CareEventId,
-        file_id: str,
-        payload: ParsedNsipsPayload,
-    ) -> NsipsAppliedEventSummary: ...
-
-    def find_reception_by_file_id(
-        self,
-        tenant_id: TenantId,
-        store_id: StoreId,
-        file_id: str,
-    ) -> NsipsAppliedEventSummary | None: ...
-
-    def unlink_json_registration_targets(
-        self,
-        *,
-        tenant_id: TenantId,
-        store_id: StoreId,
-        actor_user_id: UserId,
-        now: AwareDatetime,
-        ids: IdGenerator,
-        target_ids: tuple[CareEventId, ...],
-        fallback_receipt_id: str,
-    ) -> (
-        tuple[NsipsAppliedEventSummary, tuple[CareEventId, ...], tuple[tuple[str, str], ...]] | None
-    ): ...
 
     def unlink_csv_registration_targets(
         self,

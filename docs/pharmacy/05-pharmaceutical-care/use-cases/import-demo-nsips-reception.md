@@ -1,7 +1,7 @@
 ---
 type: UseCase
 title: 架空NSIPSから受付を取り込む
-description: 薬歴の閲覧権限と記載権限を持つ職員が、内部患者IDを使わずに選択した店舗と患者へ検証用の受付を追加する。
+description: 薬歴の閲覧権限と記載権限を持つ職員が、内部患者IDを使わずに検証用NSIPS CSVから処方箋受付を追加する。
 status: stable
 sources:
   - resource: ../medication-history.md
@@ -24,24 +24,23 @@ sources:
 
 ## 基本フロー
 
-1. 職員が薬歴業務画面で閲覧権限と記載権限を持つ店舗を選び、患者選択UI（本日の患者一覧または患者検索）から対象患者を選択する。画面には共通識別項目（氏名［漢字・カナ］・生年月日・年齢・性別・最終来局日）を表示し、内部患者IDおよびレセコン患者番号は表示・入力・検索させない。
-2. 構造化 NSIPS 受付 JSON（`file_name`・`patient`・`prescription`・`billing` を含み未知キーは不可）を入力し、受付を取り込む。
-3. 保険記号・番号 `(insurance_symbol, insurance_number)` で法人スコープ内の患者を突合（未登録なら作成）し、ファイル名先頭文字（`A`/`U`/`B`/`D`）に従って処方箋受付イベントを作成・全量置換訂正・論理取消する。台帳記録できた場合は適用成否によらず HTTP 201 と `NsipsIngestResponse` を返す。同一 `(tenant_id, store_id, file_id, operation)` かつ同一内容で適用済みの再送は `already_applied=true` で無変更応答し、確定済み受付の訂正時は店舗設定の `NsipsChangePolicy`（`REOPEN` / `KEEP_COMPLETED`）に従って遷移する。
-4. 選択された処方箋受付を確認し、薬歴の記載に進む。
+1. 職員が薬歴業務画面で閲覧権限と記載権限を持つ店舗を開く。画面には共通識別項目（氏名［漢字・カナ］・生年月日・年齢・性別・最終来局日）を表示し、内部患者IDおよびレセコン患者番号は表示・入力・検索させない。
+2. 検証用の 21 列 NSIPS CSV（ヘッダー行あり、実ベンダー仕様は契約後に `NsipsCsvLayout` で差し替える仮フォーマット）を入力し、受付を取り込む。
+3. 保険記号・番号 `(insurance_symbol, insurance_number)` で法人スコープ内の患者を突合（未登録なら作成）し、ファイル名先頭文字（`A`/`U`/`B`/`D`、`file_name` 省略時は `A_` 自動採番）に従って処方箋受付イベントを作成・更新・論理取消する。同一 `(tenant_id, store_id, file_id, operation, is_bulk)` で適用済みの再送は `applied="skipped"` で無変更応答し、確定済み受付の更新時は店舗設定の `NsipsChangePolicy`（`REOPEN` / `KEEP_COMPLETED`）に従って遷移する。
+4. 取り込まれた処方箋受付を確認し、薬歴の記載に進む。
 
 ## 例外・拒否フロー
 
 - 画面上に内部患者IDおよびレセコン患者番号の表示欄・手入力欄・検索入力欄（一覧・確認表示を含む）を設けない。
 - 記載権限のみ（閲覧権限なし）の職員は患者選択UI・受付確認・履歴参照を行えない。閲覧権限のみ（記載権限なし）・権限なし・店舗管理者ロールのみの職員、閲覧専用店舗、権限外店舗、または別法人の患者に対する取込は拒否する。
-- ファイル名不正は `NSIPS_INVALID_FILENAME`（HTTP 400）、旧 `pharmacy-demo-nsips/v1` や未知キー等の JSON スキーマ違反は HTTP 422 で拒否する。
-- `create` / `update` での `patient` または `prescription` 欠落、先着 `update` / `delete`（対象 `file_id` の適用済み登録なし）、未来の調剤年月日等は台帳に `status="failed"` と安全なエラー理由を記録し、HTTP 201 と `NsipsIngestResponse(status="failed", error_text=...)` を返す。
+- ファイル名不正は `NSIPS_INVALID_FILENAME`（HTTP 400）、未登録列数・列数不一致・必須項目欠落・日付不正・未来受付日時等は HTTP 422（`NSIPS_CSV_UNSUPPORTED_COLUMNS` / `NSIPS_CSV_INVALID`）で拒否し台帳に `status="failed"` を記録する。
+- 先着 `D_`（対象受付なし）は HTTP 404（`NSIPS_TARGET_RECEPTION_NOT_FOUND`）、`rececon_patient_id` 衝突や同受付番号の異データは HTTP 409 で拒否し台帳に `status="failed"` を記録する。
 
 ## 受入条件
 
-- 閲覧権限と記載権限を持つ職員が新構造 JSON（`file_name`, `patient`, `prescription`, `billing`）を取り込む → 対象の処方箋受付が作成され、HTTP 201（`status="applied"`）が返り、薬歴業務画面で選択される。
-- 同一 `(tenant_id, store_id, file_id, operation)` かつ同一内容で適用済みの JSON を再送する → `already_applied=true` で無変更応答される。
-- `create` より先に届いた `update` / `delete` や `patient` / `prescription` 欠落を送信する → 台帳に `status="failed"` が記録され、HTTP 201 と `error_text` が返る。
-- 確定済み受付への `update` で処方内容を置換する → 店舗設定の `NsipsChangePolicy`（`REOPEN` / `KEEP_COMPLETED`）に従って遷移する。
+- 閲覧権限と記載権限を持つ職員が検証用 21 列 CSV を取り込む → 対象の処方箋受付が作成され、HTTP 200（`applied="created"`）が返り、薬歴業務画面で選択される。
+- 同一 `(tenant_id, store_id, file_id, operation, is_bulk)` で適用済みの CSV を再送する → `applied="skipped"` で無変更応答される。
+- 確定済み受付への更新で処方内容を上書きする → 店舗設定の `NsipsChangePolicy`（`REOPEN` / `KEEP_COMPLETED`）に従って遷移する。
 - 患者選択UI・一覧・操作欄・確認表示を確認する → 共通識別項目（氏名［漢字・カナ］・生年月日・年齢・性別・最終来局日）が表示され、内部患者IDおよびレセコン患者番号の表示欄・手入力欄・検索入力欄が存在しない。
 - 記載権限のみ（閲覧権限なし）の職員が画面操作する → 患者選択UI・受付確認・履歴参照を行えない。閲覧権限のみ（記載権限なし）・権限なし・店舗管理者ロールのみ・閲覧専用店舗・権限外店舗で取り込む → 取込を拒否し、受付を作成しない。
-- ファイル名不正（400）や旧 `pharmacy-demo-nsips/v1` 形式・未知キー等のスキーマ違反（422）で取り込む → 取込を拒否し、受付を作成しない。
+- ファイル名不正（400）や未登録列数・形式違反（422）で取り込む → 取込を拒否し、受付を作成しない。

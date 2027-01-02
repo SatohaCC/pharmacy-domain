@@ -144,20 +144,21 @@ describe("患者氏名検索タブと内部患者ID非露出（MedicationHistory
           ],
         });
       }
-      if (url.includes("/nsips-import")) {
+      if (url.includes("/nsips-csv-import")) {
         nsipsBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
-        return Response.json(
-          {
-            file_id: "20270115-0001",
-            operation: "create",
-            status: "applied",
-            reception_id: "ev-new",
-            patient_id: "internal-secret-patient-999",
-            already_applied: false,
-            error_text: "",
-          },
-          { status: 201 },
-        );
+        return Response.json({
+          results: [
+            {
+              receipt_id: "RCPT-20270115-0001",
+              event_id: "ev-new",
+              version: 1,
+              public_ref: "cev_0123456789ab",
+              patient_id: "internal-secret-patient-999",
+              created_patient: false,
+              applied: "created",
+            },
+          ],
+        });
       }
       return Response.json([]);
     });
@@ -207,48 +208,14 @@ describe("患者氏名検索タブと内部患者ID非露出（MedicationHistory
 
     const nsipsInput = screen.getByRole("textbox", { name: "架空のNSIPS受付データ" });
     await user.click(nsipsInput);
-    await user.paste(
-      JSON.stringify({
-        file_name: "A_20270115-0001.json",
-        patient: {
-          insurance_symbol: "1234",
-          insurance_number: "567890",
-          name: "山田 花子",
-          kana: "ヤマダ ハナコ",
-          date_of_birth: "1992-05-01",
-          sex: "female",
-          address: "東京都千代田区千代田1-1",
-          local_patient_number: "",
-        },
-        prescription: {
-          institution_name: "サンプル内科クリニック",
-          department_name: "内科",
-          prescriber_name: "佐藤 花子",
-          prescription_date: "2027-01-15",
-          dispensing_date: "2027-01-15",
-          rp_groups: [
-            {
-              rp_number: 1,
-              dosage_form_code: "1",
-              usage_name: "1日3回 毎食後",
-              dispensing_quantity: 14,
-              drugs: [
-                {
-                  drug_code: "620000001",
-                  drug_name: "アムロジピン錠5mg",
-                  dosage: "1錠",
-                  days_supply: 14,
-                },
-              ],
-            },
-          ],
-        },
-        billing: { points: [] },
-      }),
-    );
+    const demoCsv = [
+      "rececon_patient_id,patient_name,patient_name_kana,birth_date,sex,insurance_symbol,insurance_number,address,receipt_id,received_at,institution_name,department_name,prescriber_name,prescription_date,drug_code,drug_name,dosage,dose_per_time,frequency_per_day,days,dispensed_quantity",
+      "R001,山田 花子,ヤマダ ハナコ,1992-05-01,female,1234,567890,東京都千代田区千代田1-1,RCPT-20270115-0001,2027-01-15T10:00:00+09:00,サンプル内科クリニック,内科,佐藤 花子,2027-01-15,620000001,アムロジピン錠5mg,1錠,1,1,14,14",
+    ].join("\n");
+    await user.paste(demoCsv);
     await user.click(screen.getByRole("button", { name: "架空の受付を取り込む" }));
     await waitFor(() => expect(nsipsBodies).toHaveLength(1));
-    expect(nsipsBodies[0]?.file_name).toBe("A_20270115-0001.json");
+    expect(nsipsBodies[0]?.payload).toBe(demoCsv);
 
     // タブを往復しても入力条件・検索結果が同期保持される
     await user.click(screen.getByRole("tab", { name: "本日の患者一覧" }));

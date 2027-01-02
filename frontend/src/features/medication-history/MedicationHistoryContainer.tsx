@@ -260,16 +260,13 @@ function StoreMedicationHistory({
   const linkMutation = useRegisterEventLink();
   const handoverMutation = useHandoverFollowUp();
   const importMutation = useImportReception((response) => {
-    if (response.status === "failed") {
-      setReceptionError(response.error_text || "受付データの取込に失敗しました。");
-      return;
-    }
     setReceptionError(null);
-    if (response.patient_id) {
-      setSearchedPatientId(response.patient_id);
+    const first = response.results[0];
+    if (first?.patient_id) {
+      setSearchedPatientId(first.patient_id);
     }
-    if (response.reception_id) {
-      setSelectedEventId(response.reception_id);
+    if (first?.event_id) {
+      setSelectedEventId(first.event_id);
     }
     setReceptionPayload("");
   });
@@ -655,31 +652,22 @@ function StoreMedicationHistory({
           onSubmit={(event) => {
             event.preventDefault();
             if (isWorking || !receptionPayload.trim()) return;
-            let parsedInput: Parameters<typeof importMutation.mutate>[0]["input"];
-            try {
-              parsedInput = JSON.parse(receptionPayload) as Parameters<
-                typeof importMutation.mutate
-              >[0]["input"];
-            } catch {
-              setReceptionError("JSONの形式が正しくありません。");
-              return;
-            }
             setReceptionError(null);
             startMutation();
             importMutation.mutate({
               storeId: store.id,
-              input: parsedInput,
+              input: { payload: receptionPayload },
             });
           }}
         >
           <p>
             {searchedPatientId
-              ? `取込対象患者: ${activePatientLabel}`
-              : "一覧・検索タブから対象患者を選択してください。"}
+              ? `表示中の患者: ${activePatientLabel}（CSV 内の保険記号・番号で患者を突合／作成します）`
+              : "CSV 内の保険記号・番号で患者を突合／新規作成します。"}
           </p>
           <Textarea
             label="架空のNSIPS受付データ"
-            description="新構造のNSIPS JSON（file_name, patient, prescription, billing）を貼り付けてください。"
+            description="検証用の21列CSV（実ベンダー仕様は契約後に NsipsCsvLayout で差し替え）を貼り付けてください。"
             value={receptionPayload}
             onValueChange={setReceptionPayload}
             maxLength={65536}

@@ -1,6 +1,5 @@
 """#781 患者氏名検索および #754 患者選択方式の架空 NSIPS 取込 API 統合テスト。"""
 
-import json
 from collections.abc import Iterator
 from contextlib import ExitStack
 from dataclasses import dataclass
@@ -399,62 +398,34 @@ def test_demo_nsips_import_supports_omitted_patient_id_and_rejects_mismatch(
     search_scenario: SearchScenario,
 ) -> None:
     s = search_scenario
-    structured_body = {
-        "file_name": "A_demo-omit-001.json",
-        "patient": {
-            "insurance_symbol": "1234",
-            "insurance_number": "999123",
-            "name": "取込 患者",
-            "kana": "トリコミ カンジャ",
-            "date_of_birth": "1991-02-03",
-            "sex": "female",
-            "address": "東京都千代田区千代田1-1",
-        },
-        "prescription": {
-            "institution_name": "サンプル内科クリニック",
-            "department_name": "内科",
-            "prescriber_name": "佐藤 花子",
-            "prescription_date": "2026-06-01",
-            "dispensing_date": "2026-06-01",
-            "rp_groups": [
-                {
-                    "rp_number": 1,
-                    "dosage_form_code": "1",
-                    "usage_name": "1日3回 毎食後",
-                    "dispensing_quantity": 14,
-                    "drugs": [
-                        {
-                            "drug_code": "620000001",
-                            "drug_name": "アムロジピン錠5mg",
-                            "dosage": "1錠",
-                            "days_supply": 14,
-                        }
-                    ],
-                }
-            ],
-        },
-        "billing": {"points": []},
-    }
-    first = s.reader.post(f"{_API}/stores/{s.store_a}/nsips-import", json=structured_body)
-    assert first.status_code == 201, first.text
-    retry = s.reader.post(f"{_API}/stores/{s.store_a}/nsips-import", json=structured_body)
-    assert retry.status_code == 201 and retry.json()["already_applied"] is True
-
-    # 旧 demo v1 JSON はスキーマ違反（422）で拒否される
-    legacy = s.reader.post(
-        f"{_API}/stores/{s.store_a}/nsips-import",
-        json={
-            "patient_id": "p-nsips",
-            "payload": json.dumps(
-                {
-                    "format": "pharmacy-demo-nsips/v1",
-                    "receiptId": "demo-null-001",
-                    "receivedAt": "2026-06-01T10:00:00+09:00",
-                }
-            ),
-        },
+    csv_header = (
+        "rececon_patient_id,patient_name,patient_name_kana,birth_date,sex,"
+        "insurance_symbol,insurance_number,address,receipt_id,received_at,"
+        "institution_name,department_name,prescriber_name,prescription_date,"
+        "drug_code,drug_name,dosage,dose_per_time,frequency_per_day,days,"
+        "dispensed_quantity"
     )
-    assert legacy.status_code == 422
+    csv_row = (
+        "R001,取込 患者,トリコミ カンジャ,1991-02-03,female,"
+        "1234,999123,東京都千代田区千代田1-1,RCPT-OMIT-001,2026-06-01T10:00:00+09:00,"
+        "サンプル内科クリニック,内科,佐藤 花子,2026-06-01,"
+        "620000001,アムロジピン錠5mg,1錠,1,3,14,42"
+    )
+    csv_body = {"payload": f"{csv_header}\n{csv_row}\n", "file_name": "A_demo-omit-001.csv"}
+    first = s.reader.post(f"{_API}/stores/{s.store_a}/nsips-csv-import", json=csv_body)
+    assert first.status_code == 200, first.text
+    retry = s.reader.post(f"{_API}/stores/{s.store_a}/nsips-csv-import", json=csv_body)
+    assert retry.status_code == 200 and retry.json()["results"][0]["applied"] == "skipped"
+
+    # 未登録列数（例: 22列）の CSV は 422 で拒否される
+    unsupported_csv = (
+        ",".join(f"c{i}" for i in range(22)) + "\n" + ",".join(f"v{i}" for i in range(22)) + "\n"
+    )
+    unsupported = s.reader.post(
+        f"{_API}/stores/{s.store_a}/nsips-csv-import",
+        json={"payload": unsupported_csv, "file_name": "A_demo-unsupported.csv"},
+    )
+    assert unsupported.status_code == 422
 
 
 def test_patient_search_filters_latest_event_isolation_and_tiebreaks(

@@ -14,20 +14,6 @@ type NsipsImportStatusLiteral = Literal["pending", "applied", "failed"]
 
 
 @dataclass(frozen=True, slots=True)
-class NsipsIngestResponse:
-    """構造化 NSIPS JSON 取込 API の応答（台帳記録時は成否によらず HTTP 201）。"""
-
-    file_id: str
-    operation: NsipsOperationLiteral
-    status: NsipsImportStatusLiteral
-    reception_id: str | None = None
-    patient_id: str | None = None
-    medication_history_entry_id: str | None = None
-    already_applied: bool = False
-    error_text: str = ""
-
-
-@dataclass(frozen=True, slots=True)
 class NsipsCsvReceiptResult:
     receipt_id: str
     event_id: str
@@ -64,16 +50,7 @@ class NsipsImportFileView:
 
 
 class NsipsImportPort(Protocol):
-    """NSIPS 取込・台帳閲覧・再処理の公開境界。"""
-
-    def import_reception(
-        self,
-        actor_id: str,
-        tenant_id: str,
-        store_id: str,
-        file_name: str,
-        raw_payload: str,
-    ) -> NsipsIngestResponse: ...
+    """NSIPS CSV 取込・台帳閲覧・再処理の公開境界。"""
 
     def import_csv_reception(
         self,
